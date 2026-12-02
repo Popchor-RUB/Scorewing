@@ -5,8 +5,9 @@ use practice_tracks::{
 use scorewing_core::split::split_lane_first_needed;
 use scorewing_core::{
     check_output, diff_score_with_staff_pairs, merge_score_with_stems, read_score_bytes,
-    split_plan, split_score_with_options, validate_score, write_score, DiffStaff, DiffStaffPair,
-    Part, SplitFallback, SplitOptions, SplitResult, EXTENSIONS, MAX_XML_BYTES,
+    split_plan, split_score_with_staff_names, validate_score, write_score, DiffStaff,
+    DiffStaffPair, Part, SplitFallback, SplitOptions, SplitResult, SplitStaffName, EXTENSIONS,
+    MAX_XML_BYTES,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -176,6 +177,8 @@ enum Operation {
         mode: SplitMode,
         fallbacks: Vec<FallbackSelection>,
         insert_fallback_slurs: bool,
+        #[serde(default)]
+        staff_names: Vec<StaffNameSelection>,
     },
     Merge {
         groups: Vec<Vec<String>>,
@@ -217,6 +220,15 @@ struct FallbackSelection {
     voice: String,
     tone: usize,
     fallback_voice: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StaffNameSelection {
+    part_id: String,
+    voice: String,
+    tone: usize,
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -576,7 +588,8 @@ fn prepare_export(
             mode,
             fallbacks,
             insert_fallback_slurs,
-        } => split_score_with_options(
+            staff_names,
+        } => split_score_with_staff_names(
             &score,
             match mode {
                 SplitMode::Chords => "chords",
@@ -597,6 +610,15 @@ fn prepare_export(
                         .collect::<Vec<_>>(),
                 ),
             },
+            &staff_names
+                .into_iter()
+                .map(|setting| SplitStaffName {
+                    part_id: setting.part_id,
+                    voice: setting.voice,
+                    tone: setting.tone,
+                    name: setting.name,
+                })
+                .collect::<Vec<_>>(),
         ),
         Operation::Merge { groups, stems } => {
             merge_score_with_stems(&score, &groups, &stems).map(|root| SplitResult {
@@ -1412,6 +1434,7 @@ mod tests {
             &bytes,
             "score.mscx",
             Operation::Split {
+                staff_names: vec![],
                 part_ids: vec!["P1".into()],
                 mode: SplitMode::Voices,
                 insert_fallback_slurs: false,
@@ -1580,6 +1603,7 @@ mod tests {
     fn export_preparation_checks_transformation_and_schema() {
         let source = br#"<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Violin</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes><note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>2</voice><type>quarter</type></note></measure></part></score-partwise>"#;
         let split = || Operation::Split {
+            staff_names: vec![],
             insert_fallback_slurs: true,
             part_ids: vec!["P1".into()],
             mode: SplitMode::Chords,
@@ -1596,6 +1620,7 @@ mod tests {
             source,
             "score.xml",
             Operation::Split {
+                staff_names: vec![],
                 part_ids: vec!["missing".into()],
                 insert_fallback_slurs: true,
                 mode: SplitMode::Chords,
@@ -1669,6 +1694,7 @@ mod tests {
             bytes,
             "empire-state.mxl",
             Operation::Split {
+                staff_names: vec![],
                 part_ids: vec![part.id.clone()],
                 mode: SplitMode::Chords,
                 insert_fallback_slurs: true,
@@ -1714,6 +1740,7 @@ mod tests {
             source,
             "choir.musicxml",
             Operation::Split {
+                staff_names: vec![],
                 part_ids: vec!["P1".into()],
                 mode: SplitMode::Chords,
                 insert_fallback_slurs: true,
@@ -1756,6 +1783,7 @@ mod tests {
                 source,
                 "Test2.mxl",
                 Operation::Split {
+                    staff_names: vec![],
                     part_ids: vec!["P1".into()],
                     mode: SplitMode::Voices,
                     insert_fallback_slurs,
@@ -1832,6 +1860,7 @@ mod tests {
                 FALLBACK_SCORE,
                 "choir.xml",
                 Operation::Split {
+                    staff_names: vec![],
                     part_ids: vec![part.id.clone()],
                     insert_fallback_slurs: true,
                     mode: SplitMode::Voices,
@@ -1904,6 +1933,7 @@ mod tests {
     #[test]
     fn export_rejects_missing_and_forged_fallback_settings() {
         let request = |fallbacks| Operation::Split {
+            staff_names: vec![],
             insert_fallback_slurs: true,
             part_ids: vec!["P1".into()],
             mode: SplitMode::Voices,
@@ -1921,6 +1951,86 @@ mod tests {
             }])
         )
         .is_err());
+    }
+
+    #[test]
+    fn split_export_uses_sparse_staff_names_and_preserves_original_labels() {
+        let score = read_score_bytes(FALLBACK_SCORE, "choir.xml").unwrap();
+        let lanes = split_plan(&score.parts[0], "voices").unwrap();
+        let fallbacks: Vec<_> = lanes
+            .iter()
+            .map(|lane| {
+                serde_json::json!({
+                    "part_id": "P1", "voice": lane.voice, "tone": lane.tone,
+                    "fallback_voice": lane.fallback_voice
+                })
+            })
+            .collect();
+        let request = |names: Option<serde_json::Value>| {
+            let mut value = serde_json::json!({
+                "kind": "split", "part_ids": ["P1"], "mode": "voices",
+                "fallbacks": fallbacks, "insert_fallback_slurs": true
+            });
+            if let Some(names) = names {
+                value["staff_names"] = names;
+            }
+            serde_json::from_value::<Operation>(value).unwrap()
+        };
+        let named = serde_json::json!([
+            {"part_id":"P1", "voice":lanes[1].voice, "tone":lanes[1].tone, "name":"  É & <alto>  "},
+            {"part_id":"P1", "voice":lanes[2].voice, "tone":lanes[2].tone, "name":"  "}
+        ]);
+        for abbreviation in [false, true] {
+            let mut source = String::from_utf8(FALLBACK_SCORE.to_vec()).unwrap();
+            if abbreviation {
+                source = source.replace(
+                    "</part-name>",
+                    "</part-name><part-abbreviation>Ch.</part-abbreviation>",
+                );
+            }
+            let root = prepare_export(source.as_bytes(), "choir.xml", request(Some(named.clone())))
+                .unwrap()
+                .root;
+            let parts: Vec<_> = root
+                .get_child("part-list")
+                .unwrap()
+                .children
+                .iter()
+                .filter_map(|node| node.as_element())
+                .collect();
+            let text = |index: usize, tag: &str| scorewing_core::xml::child_text(parts[index], tag);
+            assert_eq!(text(0, "part-name").as_deref(), Some("Choir"));
+            assert_eq!(
+                text(0, "part-abbreviation").as_deref(),
+                abbreviation.then_some("Ch.")
+            );
+            assert_eq!(text(1, "part-name").as_deref(), Some("Choir 1"));
+            assert_eq!(text(2, "part-name").as_deref(), Some("É & <alto>"));
+            assert_eq!(
+                text(2, "part-abbreviation").as_deref(),
+                abbreviation.then_some("É & <alto>")
+            );
+            assert_eq!(text(3, "part-name").as_deref(), Some("Choir 3"));
+            let mut bytes = Vec::new();
+            root.write(&mut bytes).unwrap();
+            let xml = String::from_utf8(bytes).unwrap();
+            assert!(xml.contains("É &amp; &lt;alto&gt;"));
+            read_score_bytes(xml.as_bytes(), "choir.xml").unwrap();
+        }
+        assert!(prepare_export(FALLBACK_SCORE, "choir.xml", request(None)).is_ok());
+        let same_names = serde_json::json!([
+            {"part_id":"P1", "voice":lanes[0].voice, "tone":lanes[0].tone, "name":"Same"},
+            {"part_id":"P1", "voice":lanes[1].voice, "tone":lanes[1].tone, "name":"Same"}
+        ]);
+        assert!(prepare_export(FALLBACK_SCORE, "choir.xml", request(Some(same_names))).is_ok());
+        for names in [
+            serde_json::json!([named[0].clone(), named[0].clone()]),
+            serde_json::json!([{"part_id":"missing", "voice":"1", "tone":0, "name":"x"}]),
+            serde_json::json!([{"part_id":"P1", "voice":"missing", "tone":0, "name":"x"}]),
+            serde_json::json!([{"part_id":"P1", "voice":lanes[0].voice, "tone":lanes[0].tone, "name":"bad\u{0}name"}]),
+        ] {
+            assert!(prepare_export(FALLBACK_SCORE, "choir.xml", request(Some(names))).is_err());
+        }
     }
 
     #[test]

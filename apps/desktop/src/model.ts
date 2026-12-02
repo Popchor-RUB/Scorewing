@@ -8,6 +8,12 @@ export interface SplitLane {
 export interface SplitFallback extends SplitLane {
   part_id: string;
 }
+export interface SplitStaffName {
+  part_id: string;
+  voice: string;
+  tone: number;
+  name: string;
+}
 
 export interface Part {
   id: string;
@@ -178,6 +184,7 @@ export type Operation =
       part_ids: string[];
       mode: "chords" | "voices";
       fallbacks: SplitFallback[];
+      staff_names?: SplitStaffName[];
       insert_fallback_slurs: boolean;
     }
   | { kind: "merge"; groups: string[][]; stems: StemDirection[][] };
@@ -190,6 +197,7 @@ export interface Arrangement {
   groups: string[][];
   stems: Map<string, StemDirection>;
   fallbacks: Record<"chords" | "voices", Map<string, string | null>>;
+  staffNames: Record<"chords" | "voices", Map<string, string>>;
   insertFallbackSlurs: boolean;
 }
 
@@ -202,6 +210,7 @@ export function newArrangement(): Arrangement {
     groups: [],
     stems: new Map(),
     fallbacks: { chords: new Map(), voices: new Map() },
+    staffNames: { chords: new Map(), voices: new Map() },
     insertFallbackSlurs: true,
   };
 }
@@ -228,12 +237,16 @@ export function stemDirection(
   return arrangement.stems.get(part) ?? (index % 2 === 0 ? "up" : "down");
 }
 
+function splitLaneKey(part: string, lane: SplitLane): string {
+  return JSON.stringify([part, lane.voice, lane.tone]);
+}
+
 export function fallbackVoice(
   arrangement: Arrangement,
   part: string,
   lane: SplitLane,
 ): string | null {
-  const key = JSON.stringify([part, lane.voice, lane.tone]);
+  const key = splitLaneKey(part, lane);
   const choices = arrangement.fallbacks[arrangement.mode];
   return choices.has(key) ? choices.get(key)! : lane.fallback_voice;
 }
@@ -244,10 +257,15 @@ export function setFallbackVoice(
   lane: SplitLane,
   voice: string | null,
 ): void {
-  arrangement.fallbacks[arrangement.mode].set(
-    JSON.stringify([part, lane.voice, lane.tone]),
-    voice,
-  );
+  arrangement.fallbacks[arrangement.mode].set(splitLaneKey(part, lane), voice);
+}
+
+export function staffName(arrangement: Arrangement, part: string, lane: SplitLane): string {
+  return arrangement.staffNames[arrangement.mode].get(splitLaneKey(part, lane)) ?? "";
+}
+
+export function setStaffName(arrangement: Arrangement, part: string, lane: SplitLane, name: string): void {
+  arrangement.staffNames[arrangement.mode].set(splitLaneKey(part, lane), name);
 }
 
 export function addGroup(
@@ -284,24 +302,28 @@ export function operation(arrangement: Arrangement, parts: Part[]): Operation {
   const known = new Set(parts.map((part) => part.id));
   const unsupported = new Set(parts.filter((part) => !isTransformable(part)).map((part) => part.id));
   if (arrangement.kind === "split") {
-    const part_ids = parts
-      .filter((p) => arrangement.selected.has(p.id))
-      .map((p) => p.id);
+    const selected = parts.filter((part) => arrangement.selected.has(part.id));
+    const part_ids = selected.map((part) => part.id);
     if (!part_ids.length)
       throw new Error("Select at least one instrument to split.");
     if (part_ids.some((id) => unsupported.has(id)))
       throw new Error("Multi-staff or unsupported instruments cannot be split.");
-    const fallbacks = parts
-      .filter((part) => arrangement.selected.has(part.id))
-      .flatMap((part) =>
-        part.split_plans[arrangement.mode].map((lane) => ({
-          ...lane,
-          part_id: part.id,
-          fallback_voice: fallbackVoice(arrangement, part.id, lane),
-        })),
-      );
+    const fallbacks = selected.flatMap((part) =>
+      part.split_plans[arrangement.mode].map((lane) => ({
+        ...lane,
+        part_id: part.id,
+        fallback_voice: fallbackVoice(arrangement, part.id, lane),
+      })),
+    );
+    const staff_names = selected.flatMap((part) =>
+      part.split_plans[arrangement.mode].flatMap((lane) => {
+        const name = staffName(arrangement, part.id, lane).trim();
+        return name ? [{ part_id: part.id, voice: lane.voice, tone: lane.tone, name }] : [];
+      }),
+    );
     return {
       kind: "split", part_ids, mode: arrangement.mode, fallbacks,
+      ...(staff_names.length ? { staff_names } : {}),
       insert_fallback_slurs: arrangement.insertFallbackSlurs,
     };
   }

@@ -31,6 +31,15 @@ pub struct SplitFallback {
     pub fallback_voice: Option<String>,
 }
 
+/// A custom label for one generated staff.
+#[derive(Debug, Clone)]
+pub struct SplitStaffName {
+    pub part_id: String,
+    pub voice: String,
+    pub tone: usize,
+    pub name: String,
+}
+
 /// Split settings; defaults preserve automatic voice sharing and fallback slurs.
 pub struct SplitOptions<'a> {
     /// Explicit fallbacks for undeclared measure openings; `None` uses legacy voice sharing.
@@ -1378,6 +1387,17 @@ pub fn split_score_with_options(
     selected: Option<&[String]>,
     options: SplitOptions<'_>,
 ) -> Result<SplitResult> {
+    split_score_with_staff_names(score, mode, selected, options, &[])
+}
+
+/// Split with optional, sparse labels for generated staves.
+pub fn split_score_with_staff_names(
+    score: &Score,
+    mode: &str,
+    selected: Option<&[String]>,
+    options: SplitOptions<'_>,
+    staff_names: &[SplitStaffName],
+) -> Result<SplitResult> {
     let SplitOptions {
         fallbacks,
         insert_fallback_slurs,
@@ -1411,6 +1431,36 @@ pub fn split_score_with_options(
     for part in &score.parts {
         if part.supported() && selected.is_none_or(|ids| ids.iter().any(|id| id == part.id())) {
             plans.insert(part.id(), allocation_plan(part, mode)?);
+        }
+    }
+    let mut names = HashMap::new();
+    for setting in staff_names {
+        let key = (
+            setting.part_id.as_str(),
+            setting.voice.as_str(),
+            setting.tone,
+        );
+        let slots = plans
+            .get(setting.part_id.as_str())
+            .ok_or_else(|| ScoreError::new("Staff name refers to an unknown or unselected part"))?;
+        if slots.len() < 2
+            || !slots
+                .iter()
+                .any(|slot| slot.slot.voice == setting.voice && slot.slot.tone == setting.tone)
+        {
+            return Err(ScoreError::new("Unknown generated staff name lane"));
+        }
+        let name = setting.name.trim();
+        if !name.chars().all(|c| {
+            matches!(
+                c,
+                '\t' | '\n' | '\r' | '\u{20}'..='\u{d7ff}' | '\u{e000}'..='\u{fffd}' | '\u{10000}'..='\u{10ffff}'
+            )
+        }) {
+            return Err(ScoreError::new("Staff name contains an invalid XML character"));
+        }
+        if names.insert(key, name).is_some() {
+            return Err(ScoreError::new("Repeated staff name lane setting"));
         }
     }
     if let Some(fallbacks) = fallbacks {
@@ -1480,10 +1530,16 @@ pub fn split_score_with_options(
             }
             used.insert(new_id.clone());
             let mut definition = part.definition.clone();
+            let custom_name = names
+                .get(&(part.id(), slot.slot.voice.as_str(), slot.slot.tone))
+                .copied()
+                .filter(|name| !name.is_empty());
             set_child(
                 &mut definition,
                 "part-name",
-                format!("{} {lane}", part.name()),
+                custom_name
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| format!("{} {lane}", part.name())),
             );
             remove_children(
                 &mut definition,
@@ -1498,7 +1554,9 @@ pub fn split_score_with_options(
                 set_child(
                     &mut definition,
                     "part-abbreviation",
-                    format!("{name} {lane}"),
+                    custom_name
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| format!("{name} {lane}")),
                 );
             }
             let mut derived = Element::new("part");

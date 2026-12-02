@@ -10,8 +10,9 @@ pub use io::*;
 pub use merge::{merge_score, merge_score_with_stems};
 pub use model::*;
 pub use split::{
-    split_plan, split_score, split_score_with_fallbacks, split_score_with_options, SplitFallback,
-    SplitLane, SplitOptions, SplitResult,
+    split_plan, split_score, split_score_with_fallbacks, split_score_with_options,
+    split_score_with_staff_names, SplitFallback, SplitLane, SplitOptions, SplitResult,
+    SplitStaffName,
 };
 pub use xmltree::{Element, XMLNode};
 

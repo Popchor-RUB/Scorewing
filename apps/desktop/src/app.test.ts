@@ -87,8 +87,10 @@ test("single-score lifecycle preserves a score on cancellation or failure and re
     await app.click('[data-mode="split"]');
     assert.equal(app.document.activeElement, app.find("#mode-config-heading"));
     assert.ok(app.find('[aria-label="Source staves"]'));
-    assert.ok(app.find('[aria-label="Fallback configuration"]'));
+    assert.ok(app.find('[aria-label="Generated staves"]'));
     assert.ok(app.find('[aria-label="Global split options"]'));
+    const firstStaffName = ".split-preview .fallback-row input";
+    await app.input(firstStaffName, "Custom staff");
     await app.click('[data-part="P2"]');
     assert.equal(app.document.activeElement, app.find('[data-part="P2"]'), "routine changes do not steal focus");
     await app.click("#insert-fallback-slurs");
@@ -101,6 +103,7 @@ test("single-score lifecycle preserves a score on cancellation or failure and re
     nextPath = null;
     await app.menu("open-score");
     assert.equal(app.find<HTMLInputElement>("#insert-fallback-slurs").checked, false);
+    assert.equal(app.find<HTMLInputElement>(firstStaffName).value, "Custom staff");
     assert.equal(released.length, 0);
     nextPath = "/scores/broken.xml";
     await app.menu("open-score");
@@ -144,6 +147,7 @@ test("single-score lifecycle preserves a score on cancellation or failure and re
     assert.equal(app.document.querySelector("#insert-fallback-slurs"), null, "replacement returns to mode selection");
     await app.click('[data-mode="split"]');
     assert.ok(app.find<HTMLInputElement>("#insert-fallback-slurs").checked, "new score resets choices");
+    assert.equal(app.find<HTMLInputElement>(firstStaffName).value, "", "new score resets staff names");
     assert.equal(app.document.querySelectorAll(".split-preview").length, 4, "new score selects all visible parts by default");
     await app.menu("close-score");
     assert.ok(released.includes("/scores/second.xml"));

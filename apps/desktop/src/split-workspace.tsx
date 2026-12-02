@@ -1,8 +1,9 @@
 import { Button } from "./components/ui/button.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
+import { Input } from "./components/ui/input.tsx";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select.tsx";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "./components/ui/field.tsx";
-import { fallbackVoice, isTransformable, setFallbackVoice, type Arrangement, type Part } from "./model.ts";
+import { fallbackVoice, isTransformable, setFallbackVoice, setStaffName, staffName, type Arrangement, type Part } from "./model.ts";
 
 export interface SplitWorkspaceProps {
   parts: Part[];
@@ -52,11 +53,11 @@ export function SplitWorkspace({ parts, state, busy, exporting, onChange, onExpo
           <p className="pane-note muted">All original instruments stay in the export with their source visibility. Generated staves are visible, including those from hidden sources.</p>
         </div>
       </section>
-      <section className="pane configuration-pane" aria-label="Fallback configuration">
-        <div className="pane-header"><h2>Fallback configuration</h2><p className="muted">Configure each generated staff.</p></div>
+      <section className="pane configuration-pane" aria-label="Generated staves">
+        <div className="pane-header"><h2>Generated staves</h2><p className="muted">Edit export names. Clear to use the default.</p></div>
         <div className="pane-body configuration-body">
           {selected.length ? <table className="configuration-table"><thead><tr>
-            <th scope="col">New staff <span className="staff-source-compact">/ source</span></th><th scope="col" className="source-column">Source</th><th scope="col">Fallback voice</th>
+            <th scope="col">Staff name <span className="staff-source-compact">/ source</span></th><th scope="col" className="source-column">Source</th><th scope="col">Fallback voice</th>
           </tr></thead>{selected.map((part) => {
             const lanes = part.split_plans[state.mode];
             const voices = [...new Set([...part.split_plans.voices, ...lanes].map((lane) => lane.voice))];
@@ -68,7 +69,17 @@ export function SplitWorkspace({ parts, state, busy, exporting, onChange, onExpo
                 const source = `Voice ${lane.voice}${state.mode === "chords" ? ` · Chord tone ${lane.tone + 1}` : ""}`;
                 const fallback = fallbackVoice(state, part.id, lane);
                 return <tr className="fallback-row" key={`${lane.voice}:${lane.tone}`}>
-                  <th scope="row"><span id={`staff-${part.id}-${lane.voice}-${lane.tone}`}>Additional staff {index + 1}</span>
+                  <th scope="row"><Input className="staff-name-input" value={staffName(state, part.id, lane)}
+                      placeholder={`${part.name} ${index + 1}`} disabled={busy}
+                      aria-label={`Staff name for ${part.name || part.id} ${part.id}, additional staff ${index + 1}, ${source}`}
+                      onChange={(event) => {
+                        const name = event.currentTarget.value;
+                        onChange((next) => setStaffName(next, part.id, lane, name));
+                      }}
+                      onBlur={(event) => {
+                        const name = event.currentTarget.value;
+                        if (name && !name.trim()) onChange((next) => setStaffName(next, part.id, lane, ""));
+                      }} />
                     {lane.first_needed && <span className="staff-first-needed">First needed: Measure {lane.first_needed.measure} · Beat {lane.first_needed.beat}</span>}
                     <span className="muted staff-source-compact">{source}</span>
                   </th>

@@ -98,7 +98,7 @@ test("Split shows each lane's first needed location and updates it with the mode
     ]);
     assert.equal(app.find('[aria-label="Split preview for Alto P2"]').querySelector(".staff-first-needed"), null, "older data has no invented location");
     const firstRow = app.find('[aria-label="Split preview for Soprano P1"] .fallback-row th');
-    assert.deepEqual(Array.from(firstRow.children, (element) => element.className), ["", "staff-first-needed", "muted staff-source-compact"]);
+    assert.deepEqual(Array.from(firstRow.children, (element) => element.getAttribute("data-slot") ?? element.className), ["input", "staff-first-needed", "muted staff-source-compact"]);
     await app.choose("#split-mode", "Explicit voices");
     assert.deepEqual(locations(), [
       ["First needed: Measure 2 · Beat 1"],
@@ -110,6 +110,43 @@ test("Split shows each lane's first needed location and updates it with the mode
       ["First needed: Measure 12 · Beat 3½"],
       ["First needed: Measure 14 · Beat 2 1/11"],
     ]);
+  } finally { await app.close(); }
+});
+test("Split staff names are retained by lane and mode and only selected nonblank names are exported", async () => {
+  const { app, exported } = await arrangementApp();
+  const first = '[aria-label="Split preview for Soprano P1"] .fallback-row:nth-of-type(2) input';
+  const second = '[aria-label="Split preview for Soprano P1"] .fallback-row:nth-of-type(3) input';
+  try {
+    await app.click('[data-mode="split"]');
+    assert.equal(app.find<HTMLInputElement>(first).placeholder, "Soprano 1");
+    await app.input(first, "  Shared Name  ");
+    await app.input(second, "Shared Name");
+    await app.click('[data-part="P1"]');
+    await app.click('[data-action="export"]');
+    assert.ok(exported.at(-1)?.kind === "split" && !("staff_names" in exported.at(-1)!));
+    await app.click('[data-part="P1"]');
+    assert.equal(app.find<HTMLInputElement>(first).value, "  Shared Name  ");
+    await app.choose("#split-mode", "Explicit voices");
+    assert.equal(app.find<HTMLInputElement>(first).value, "");
+    await app.input(first, "Voice name");
+    await app.choose("#split-mode", "Chord tones");
+    await app.click('[data-action="back-to-modes"]');
+    await app.click('[data-mode="merge"]');
+    await app.click('[data-action="back-to-modes"]');
+    await app.click('[data-mode="split"]');
+    await app.click('[data-action="export"]');
+    const request = exported.at(-1);
+    assert.ok(request?.kind === "split");
+    assert.deepEqual(request.staff_names, [
+      { part_id: "P1", voice: "1", tone: 0, name: "Shared Name" },
+      { part_id: "P1", voice: "1", tone: 1, name: "Shared Name" },
+    ]);
+    await app.input(first, "   ");
+    await app.input(second, "");
+    await app.click('[data-action="export"]');
+    const blank = exported.at(-1);
+    assert.ok(blank?.kind === "split");
+    assert.equal("staff_names" in blank, false);
   } finally { await app.close(); }
 });
 

@@ -2,6 +2,7 @@ use practice_tracks::{
     ExportReport, OutputChoice, OutputPlan, PracticeOptions, PracticePart, PracticeSection,
     RendererConfig, RendererEnvironment,
 };
+use scorewing_core::split::split_lane_first_needed;
 use scorewing_core::{
     check_output, diff_score_with_staff_pairs, merge_score_with_stems, read_score_bytes,
     split_plan, split_score_with_options, validate_score, write_score, DiffStaff, DiffStaffPair,
@@ -91,6 +92,13 @@ struct LaneSummary {
     voice: String,
     tone: usize,
     fallback_voice: Option<String>,
+    first_needed: FirstNeeded,
+}
+
+#[derive(Serialize)]
+struct FirstNeeded {
+    measure: String,
+    beat: String,
 }
 
 fn split_preview(part: &Part, mode: &str) -> Result<Vec<LaneSummary>, String> {
@@ -100,12 +108,17 @@ fn split_preview(part: &Part, mode: &str) -> Result<Vec<LaneSummary>, String> {
     Ok(split_plan(part, mode)
         .map_err(|error| error.to_string())?
         .into_iter()
-        .map(|lane| LaneSummary {
-            voice: lane.voice,
-            tone: lane.tone,
-            fallback_voice: lane.fallback_voice,
+        .map(|lane| {
+            let (measure, beat) = split_lane_first_needed(part, &lane)
+                .ok_or_else(|| "Split lane has no source event".to_owned())?;
+            Ok(LaneSummary {
+                voice: lane.voice,
+                tone: lane.tone,
+                fallback_voice: lane.fallback_voice,
+                first_needed: FirstNeeded { measure, beat },
+            })
         })
-        .collect())
+        .collect::<Result<Vec<_>, String>>()?)
 }
 
 fn summarize_part(part: &Part) -> Result<PartSummary, String> {
@@ -1137,6 +1150,23 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn split_preview_serializes_first_needed_for_every_lane() {
+        let xml = br#"<score-partwise><part-list><score-part id="P1"><part-name>Test</part-name></score-part></part-list><part id="P1"><measure number="A"><attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes><note><rest/><duration>1</duration><voice>1</voice></note><note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice></note><note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice></note></measure></part></score-partwise>"#;
+        let root = scorewing_core::parse_xml(xml, "test").unwrap();
+        let score = scorewing_core::parse_score(root).unwrap();
+        let lanes =
+            serde_json::to_value(split_preview(&score.parts[0], "chords").unwrap()).unwrap();
+        assert_eq!(
+            lanes[0]["first_needed"],
+            serde_json::json!({"measure": "A", "beat": "1"})
+        );
+        assert_eq!(
+            lanes[1]["first_needed"],
+            serde_json::json!({"measure": "A", "beat": "1½"})
+        );
+    }
 
     fn staff_pairs() -> Vec<DiffStaffPairSelection> {
         serde_json::from_value(serde_json::json!([{

@@ -79,6 +79,40 @@ test("Split updates planned-staff counts globally and isolates first-staff None 
   } finally { await app.close(); }
 });
 
+test("Split shows each lane's first needed location and updates it with the mode", async () => {
+  const document = score();
+  document.parts[0].split_plans.chords[0].first_needed = { measure: "pickup", beat: "1" };
+  document.parts[0].split_plans.chords[1].first_needed = { measure: "12", beat: "3½" };
+  document.parts[0].split_plans.chords[2].first_needed = { measure: "14", beat: "2 1/11" };
+  document.parts[0].split_plans.voices[0].first_needed = { measure: "2", beat: "1" };
+  document.parts[0].split_plans.voices[1].first_needed = { measure: "8", beat: "4" };
+  const { app } = await arrangementApp(document);
+  try {
+    await app.click('[data-mode="split"]');
+    const locations = () => Array.from(app.find('[aria-label="Split preview for Soprano P1"]').querySelectorAll(".fallback-row"), (row) =>
+      Array.from(row.querySelectorAll(".staff-first-needed"), (location) => location.textContent));
+    assert.deepEqual(locations(), [
+      ["First needed: Measure pickup · Beat 1"],
+      ["First needed: Measure 12 · Beat 3½"],
+      ["First needed: Measure 14 · Beat 2 1/11"],
+    ]);
+    assert.equal(app.find('[aria-label="Split preview for Alto P2"]').querySelector(".staff-first-needed"), null, "older data has no invented location");
+    const firstRow = app.find('[aria-label="Split preview for Soprano P1"] .fallback-row th');
+    assert.deepEqual(Array.from(firstRow.children, (element) => element.className), ["", "staff-first-needed", "muted staff-source-compact"]);
+    await app.choose("#split-mode", "Explicit voices");
+    assert.deepEqual(locations(), [
+      ["First needed: Measure 2 · Beat 1"],
+      ["First needed: Measure 8 · Beat 4"],
+    ]);
+    await app.choose("#split-mode", "Chord tones");
+    assert.deepEqual(locations(), [
+      ["First needed: Measure pickup · Beat 1"],
+      ["First needed: Measure 12 · Beat 3½"],
+      ["First needed: Measure 14 · Beat 2 1/11"],
+    ]);
+  } finally { await app.close(); }
+});
+
 test("Merge stems stay attached to source IDs while implicit defaults follow whole-group reordering", async () => {
   const { app, exported } = await arrangementApp();
   try {

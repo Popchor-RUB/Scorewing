@@ -380,6 +380,77 @@ pub fn split_plan(part: &Part, mode: &str) -> Result<Vec<SplitLane>> {
     Ok(lanes)
 }
 
+/// Locate the first source event that requires this preview lane.
+///
+/// The returned strings are the original measure label and the exact, one-based
+/// beat in the written meter. A missing or mixed beat unit uses quarter notes.
+pub fn split_lane_first_needed(part: &Part, lane: &SplitLane) -> Option<(String, String)> {
+    for (index, measure) in part.measures.iter().enumerate() {
+        let event = measure
+            .events
+            .iter()
+            .filter(|event| event.voice == lane.voice && event.notes.len() > lane.tone)
+            .min_by(|a, b| a.start.cmp(&b.start));
+        if let Some(event) = event {
+            let measure_label = measure
+                .source
+                .attributes
+                .get("number")
+                .filter(|number| !number.trim().is_empty())
+                .cloned()
+                .unwrap_or_else(|| (index + 1).to_string());
+            let denominator = measure
+                .state
+                .get("time")
+                .and_then(|time| {
+                    let units: Vec<_> = crate::model::children(time, "beat-type")
+                        .map(|unit| crate::model::text(unit).trim().parse::<BigInt>().ok())
+                        .collect();
+                    let first = units.first()?.as_ref()?;
+                    (first > &BigInt::zero()
+                        && units.iter().all(|unit| unit.as_ref() == Some(first)))
+                    .then(|| first.clone())
+                })
+                .unwrap_or_else(|| 4.into());
+            let beat = &event.start * Fraction::new(denominator, 4.into())
+                + Fraction::from_integer(1.into());
+            return Some((measure_label, format_beat(&beat)));
+        }
+    }
+    None
+}
+
+fn format_beat(beat: &Fraction) -> String {
+    let whole = beat.numer() / beat.denom();
+    let remainder = beat.numer() % beat.denom();
+    if remainder.is_zero() {
+        return whole.to_string();
+    }
+    let fraction = format!("{remainder}/{}", beat.denom());
+    let glyph = match fraction.as_str() {
+        "1/2" => Some("½"),
+        "1/3" => Some("⅓"),
+        "2/3" => Some("⅔"),
+        "1/4" => Some("¼"),
+        "3/4" => Some("¾"),
+        "1/5" => Some("⅕"),
+        "2/5" => Some("⅖"),
+        "3/5" => Some("⅗"),
+        "4/5" => Some("⅘"),
+        "1/6" => Some("⅙"),
+        "5/6" => Some("⅚"),
+        "1/8" => Some("⅛"),
+        "3/8" => Some("⅜"),
+        "5/8" => Some("⅝"),
+        "7/8" => Some("⅞"),
+        _ => None,
+    };
+    match glyph {
+        Some(glyph) => format!("{whole}{glyph}"),
+        None => format!("{whole} {fraction}"),
+    }
+}
+
 pub(crate) fn elements_mut(element: &mut Element) -> impl Iterator<Item = &mut Element> {
     element
         .children

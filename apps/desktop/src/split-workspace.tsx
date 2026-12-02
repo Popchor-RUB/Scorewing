@@ -69,6 +69,7 @@ export function SplitWorkspace({ parts, state, busy, exporting, onChange, onExpo
                 const fallback = fallbackVoice(state, part.id, lane);
                 return <tr className="fallback-row" key={`${lane.voice}:${lane.tone}`}>
                   <th scope="row"><span id={`staff-${part.id}-${lane.voice}-${lane.tone}`}>Additional staff {index + 1}</span>
+                    {lane.first_needed && <span className="staff-first-needed">First needed: Measure {lane.first_needed.measure} · Beat {lane.first_needed.beat}</span>}
                     <span className="muted staff-source-compact">{source}</span>
                   </th>
                   <td className="muted source-column">{source}</td>

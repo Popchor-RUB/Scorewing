@@ -231,12 +231,14 @@ label { cursor: pointer; }
 .source-actions .button { color: var(--primary); font-size: 11px; padding: 0; min-height: 20px; }
 .configuration-table { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: 12px; }
 .configuration-table thead th { background: var(--muted); font-size: 10px; color: var(--muted-foreground); font-weight: 500; text-align: left; text-transform: uppercase; }
+.split-workspace .configuration-table thead th:first-child { width: 38%; }
 .configuration-table tbody th { text-align: left; font-weight: 400; }
 .configuration-table th, .configuration-table td { padding: 13px 20px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .configuration-table th { padding-top: 8px; padding-bottom: 8px; }
 .configuration-table .configuration-group-header th, .configuration-table .configuration-group-header td { background: var(--muted); color: var(--foreground); text-transform: none; font-size: 12px; padding-top: 8px; padding-bottom: 8px; font-weight: 600; }
 .configuration-table .configuration-group-header .muted { font-weight: 400; }
 .staff-source-compact { display: none; }
+.staff-first-needed { display: block; margin-top: 5px; color: var(--muted-foreground); font-size: 10px; }
 .configuration-note, .pane-note { padding: 20px 18px; font-size: 12px; color: var(--muted-foreground); }
 .options-pane hr, .practice-mix hr, .ranges-pane hr { margin: 25px 0; border: 0; border-top: 1px solid var(--border); }
 .options-pane label { font-size: 12px; }
@@ -342,6 +344,7 @@ progress { width: 100%; height: 8px; accent-color: var(--primary); }
 @media (max-width: 900px) {
   .workspace-layout { grid-template-columns: minmax(155px, 22fr) minmax(275px, 48fr) minmax(210px, 30fr); }
   .configuration-table th, .configuration-table td { padding-left: 14px; padding-right: 14px; }
+  .split-workspace .configuration-table thead th:first-child { width: 55%; }
   .source-column { width: 0; padding-inline: 0 !important; font-size: 0 !important; visibility: hidden; }
   .staff-source-compact { display: block; margin-top: 5px; color: var(--muted-foreground); font-size: 10px; }
   .pane-header { padding: 16px 14px; }

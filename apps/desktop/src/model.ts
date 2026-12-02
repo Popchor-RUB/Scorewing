@@ -2,6 +2,7 @@ export interface SplitLane {
   voice: string;
   tone: number;
   fallback_voice: string | null;
+  first_needed?: { measure: string; beat: string };
 }
 
 export interface SplitFallback extends SplitLane {

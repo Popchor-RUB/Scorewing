@@ -50,6 +50,8 @@ cargo test -p practice-tracks --test native --locked -- --ignored --nocapture
 
 GUI installations retain their ordinary display environment; the two Qt platform overrides above are for this headless test. Native Windows/macOS rendering and preference restoration require verification on their respective hosts. Windows renderer code can be type-checked against the Windows APIs, but that alone does not establish native process cleanup or audio compatibility.
 
+The practice tempo test rendered whole-song and section MP3s at 75% and compared them against independently written 100% reference scores. It covers the implicit 120 BPM opening, multiple written rates, the section's inherited rate, the built-in metronome, and unchanged source bytes. It passed on Linux with the official MuseScore 4.7.0 and 4.7.7 AppImages. A separate native smoke test verified MP3 playback length and the renderer's tempo acknowledgement at 50%, 100%, and 200% on both versions.
+
 Rehearsal-section regressions use independently expected playback sequences and
 standalone scores. The required native coverage includes first arrival at the selected
 mark, repeats within its written range, a repeat back to a previous section, numbered

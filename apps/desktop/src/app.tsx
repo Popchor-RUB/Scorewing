@@ -472,6 +472,10 @@ export function mountApp(container: HTMLElement): () => void {
         const result = await invoke<PracticeResult | null>("export_practice_tracks", {
           id: session.document.id, options, config: { ...config },
         });
+        if (result && !session.progress) {
+          practiceDefaults.tempo_percent = options.tempo_percent;
+          savePracticeDefaults(practiceDefaults);
+        }
         if (!disposed && current === session) {
           if (result && !result.cancelled && !result.error) {
             completedExport = result;
@@ -641,7 +645,14 @@ export function mountApp(container: HTMLElement): () => void {
       .catch((error) => notify(`Native events are unavailable: ${String(error)}. Use Open score.`, true));
   }
   register(listen<PracticeProgress>("practice-progress", (event) => {
-    if (!disposed && exporting && current?.practice && current.document.id === event.payload.id) { current.progress = event.payload; render(); }
+    if (!disposed && exporting && current?.practice && current.document.id === event.payload.id) {
+      if (!current.progress) {
+        practiceDefaults.tempo_percent = current.practice.tempo_percent;
+        savePracticeDefaults(practiceDefaults);
+      }
+      current.progress = event.payload;
+      render();
+    }
   }));
   register(listen<PracticeConflict>("practice-export-conflict", (event) => {
     if (!disposed && exporting && current?.practice && current.document.id === event.payload.id) {

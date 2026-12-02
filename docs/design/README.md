@@ -23,6 +23,14 @@ The Split staff naming revision in frames 03, 09, 17, 19, and 58 is **approved a
 
 The November 7 updater revision is **approved and implemented**. Frames 24–27 add a shadcn split button; frames 34–35 use default shadcn Progress (4 px muted track and primary indicator). Progress frames 34–35 and 48–49 place the release-notes link above “Downloading” and omit the percentage text. These four download frames also show a red destructive Cancel (stop and discard the partial update) and an outline Hide (continue in background) button. New light/dark frames 46–51 show the arrow menu, a manually reopened background download, and the saved update waiting for next start. Selecting **Install on next start** closes the window immediately and downloads without interrupting current work. The package and its signature must be saved together and verified again immediately before startup installation. See [update-window notes](notes/update-window.md) for safety and failure behavior. The frontend and native updater now implement this revision.
 
+### Practice Tracks — export tempo
+
+The tempo design in frames 05, 07, 10–15, and 21–23 is **approved**.
+
+- Show **Tempo**, a percentage input, and **Reset to 100%** immediately before **Create Practice Tracks**. Accept whole numbers from 10% through 300%. Show an inline error and disable export for empty or invalid input. Disable the reset at 100%.
+- Start at 100% on first use and remember the last exported percentage across scores and app launches. Resetting changes the current selection; the next export remembers it.
+- Use one percentage for all selected instruments and ranges in the export. Scale every playback tempo and the 120 BPM default when no opening tempo is written. Sections use the prevailing tempo at their start. Gradual changes and fermatas follow MuseScore’s relative playback timing; pauses set in seconds retain their duration. The original score stays intact. The section exporter does not yet preserve the complete tempo map when a cut splits or inherits a gradual change; use whole-song export for those passages.
+
 ### Compare score versions — staff matching
 
 The staff-matching revision in frames 06 and 52–57 is approved and implemented.
@@ -53,25 +61,25 @@ These notes preserve decisions and historical verification evidence; the editabl
 | 02 · Tool chooser | 01 · Desktop workspaces | `47` | [02-tool-chooser.png](screens/02-tool-chooser.png) | 1× | — |
 | 03 · Split instruments | 01 · Desktop workspaces | `99` | [03-split.png](screens/03-split.png) | 1× | Editable export names with first-needed measure and beat · implemented |
 | 04 · Merge instruments | 01 · Desktop workspaces | `184` | [04-merge.png](screens/04-merge.png) | 1× | Visibility groups; single-line entries; inline statuses; fixed merge footer; default shadcn fields · implemented |
-| 05 · Practice Tracks | 01 · Desktop workspaces | `279` | [05-practice.png](screens/05-practice.png) | 1× | Visibility groups; explicit role rows; editable sound inputs; default shadcn fields · implemented |
+| 05 · Practice Tracks | 01 · Desktop workspaces | `279` | [05-practice.png](screens/05-practice.png) | 1× | Export tempo and reset in the footer · approved |
 | 06 · Choose score versions | 01 · Desktop workspaces | `423` | [06-diff.png](screens/06-diff.png) | 1× | Step 1: choose versions and continue to matching · approved |
-| 07 · Practice Tracks — Dark | 02 · Dark and compact | `485` | [07-practice-dark.png](screens/07-practice-dark.png) | 1× | Visibility groups; explicit role rows; editable sound inputs; default shadcn fields · implemented |
+| 07 · Practice Tracks — Dark | 02 · Dark and compact | `485` | [07-practice-dark.png](screens/07-practice-dark.png) | 1× | Export tempo and reset in the dark footer · approved |
 | 08 · Tool chooser — Dark | 02 · Dark and compact | `631` | [08-tool-chooser-dark.png](screens/08-tool-chooser-dark.png) | 1× | — |
 | 09 · Minimum window | 02 · Dark and compact | `683` | [09-split-compact.png](screens/09-split-compact.png) | 1× | Compact staff name, first-needed measure and beat, and source · implemented |
-| 10 · Export in progress | 03 · Dialogs and feedback | `765` | [10-export-progress.png](screens/10-export-progress.png) | 1× | Default shadcn Progress: 4 px muted track and primary indicator; existing progress estimates and cancellation preserved · approved and implemented |
-| 11 · Export complete | 03 · Dialogs and feedback | `921` | [11-export-complete.png](screens/11-export-complete.png) | 1× | Visibility groups; explicit role rows; editable sound inputs; default shadcn fields · implemented |
-| 12 · Renderer settings | 03 · Dialogs and feedback | `1083` | [12-renderer-settings.png](screens/12-renderer-settings.png) | 1× | Visibility groups; explicit role rows; editable sound inputs; default shadcn fields · implemented |
-| 13 · Sound search | 03 · Dialogs and feedback | `1254` | [13-sound-search.png](screens/13-sound-search.png) | 1× | Visibility groups; explicit role rows; editable sound inputs; default shadcn fields · implemented |
-| 14 · Partial export | 03 · Dialogs and feedback | `1412` | [14-partial-export.png](screens/14-partial-export.png) | 1× | Visibility groups; explicit role rows; editable sound inputs; default shadcn fields · implemented |
-| 15 · Practice Tracks — Minimum window | 02 · Dark and compact | `1570` | [15-practice-compact.png](screens/15-practice-compact.png) | 1× | Visibility groups; explicit role rows; editable sound inputs; default shadcn fields · implemented |
+| 10 · Export in progress | 03 · Dialogs and feedback | `765` | [10-export-progress.png](screens/10-export-progress.png) | 1× | Default shadcn Progress; export tempo in the underlying workspace · approved |
+| 11 · Export complete | 03 · Dialogs and feedback | `921` | [11-export-complete.png](screens/11-export-complete.png) | 1× | Export tempo behind the completion dialog · approved |
+| 12 · Renderer settings | 03 · Dialogs and feedback | `1083` | [12-renderer-settings.png](screens/12-renderer-settings.png) | 1× | Export tempo behind the renderer settings dialog · approved |
+| 13 · Sound search | 03 · Dialogs and feedback | `1254` | [13-sound-search.png](screens/13-sound-search.png) | 1× | Export tempo in the footer below sound search · approved |
+| 14 · Partial export | 03 · Dialogs and feedback | `1412` | [14-partial-export.png](screens/14-partial-export.png) | 1× | Export tempo alongside retained partial results · approved |
+| 15 · Practice Tracks — Minimum window | 02 · Dark and compact | `1570` | [15-practice-compact.png](screens/15-practice-compact.png) | 1× | Export tempo and reset in the compact footer · approved |
 | 16 · Design foundations | 04 · Design foundations | `1690` | [16-foundations.png](screens/16-foundations.png) | 1× | Default shadcn fields · implemented |
 | 17 · MuseScore import — Split defaults | 01 · Desktop workspaces | `2255` | [17-musescore-split.png](screens/17-musescore-split.png) | 1× | MuseScore defaults and editable export names · implemented |
 | 18 · MuseScore import — Merge defaults | 01 · Desktop workspaces | `2368` | [18-musescore-merge.png](screens/18-musescore-merge.png) | 1× | Visibility groups; single-line entries; inline statuses; fixed merge footer; default shadcn fields · implemented |
 | 19 · Export completed with mark warnings | 01 · Desktop workspaces | `2529` | [19-export-warning.png](screens/19-export-warning.png) | 1× | Editable export names in underlying Split preview · implemented |
 | 20 · Default export filenames | 05 · Export destinations | `3106` | [20-export-filenames.png](screens/20-export-filenames.png) | 1× | — |
-| 21 · Practice tracks — direct output | 05 · Export destinations | `2674` | [21-practice-direct-output.png](screens/21-practice-direct-output.png) | 1× | Visibility groups; explicit role rows; editable sound inputs; default shadcn fields · implemented |
-| 22 · Existing tracks — overwrite | 05 · Export destinations | `2818` | [22-overwrite.png](screens/22-overwrite.png) | 1× | Visibility groups; explicit role rows; editable sound inputs; default shadcn fields · implemented |
-| 23 · Existing tracks — clear folder | 05 · Export destinations | `2962` | [23-clear-folder.png](screens/23-clear-folder.png) | 1× | Visibility groups; explicit role rows; editable sound inputs; default shadcn fields · implemented |
+| 21 · Practice tracks — direct output | 05 · Export destinations | `2674` | [21-practice-direct-output.png](screens/21-practice-direct-output.png) | 1× | Export tempo behind the destination confirmation · approved |
+| 22 · Existing tracks — overwrite | 05 · Export destinations | `2818` | [22-overwrite.png](screens/22-overwrite.png) | 1× | Export tempo behind the overwrite confirmation · approved |
+| 23 · Existing tracks — clear folder | 05 · Export destinations | `2962` | [23-clear-folder.png](screens/23-clear-folder.png) | 1× | Export tempo behind the clear-folder confirmation · approved |
 | 24 · Update available · Light | 06 · Update window | `3177` | [24-update-available-light.png](screens/24-update-available-light.png) | 2× | November 7 update controls · approved and implemented |
 | 25 · Update available · Dark | 06 · Update window | `3189` | [25-update-available-dark.png](screens/25-update-available-dark.png) | 2× | November 7 update controls · approved and implemented |
 | 26 · Installation disabled · Light | 06 · Update window | `3201` | [26-update-installation-disabled.png](screens/26-update-installation-disabled.png) | 2× | November 7 update controls · approved and implemented |

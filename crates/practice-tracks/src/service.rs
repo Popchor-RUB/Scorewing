@@ -138,8 +138,9 @@ fn export_with_preference(
             return Ok(report);
         }
     };
-    let rendered = (|| {
-        renderer::ensure_musescore_closed(&executable)?;
+    let tempo = renderer::ensure_musescore_closed(&executable)
+        .and_then(|()| crate::tempo::RenderTempo::prepare(options.tempo_percent, &mut preference));
+    let rendered = tempo.as_ref().map_err(Clone::clone).and_then(|tempo| {
         let staging = tempfile::Builder::new()
             .prefix(".working-")
             .tempdir_in(directory)
@@ -303,7 +304,7 @@ fn export_with_preference(
                                         .mix(options, &jobs[index].part.key, catalog)?
                                         .write(&prepared_path)?;
                                     check_cancelled(stopped)?;
-                                    renderer::run(
+                                    tempo.render(
                                         executable,
                                         &[
                                             OsString::from("-b"),
@@ -312,7 +313,7 @@ fn export_with_preference(
                                             mp3_path.as_os_str().into(),
                                             prepared_path.as_os_str().into(),
                                         ],
-                                        CONVERSION_TIMEOUT,
+                                        &track_dir,
                                         stopped,
                                     )?;
                                     renderer::validate_mp3(&mp3_path)?;
@@ -449,7 +450,7 @@ fn export_with_preference(
             .completed
             .sort_by_key(|track| jobs.iter().position(|part| part.key == track.key));
         result
-    })();
+    });
     if let Err(error) = rendered {
         report.cancelled = cancelled.load(Ordering::Relaxed);
         report.error = Some(error);
@@ -603,6 +604,7 @@ dd if=/dev/zero bs=200 count=1 >> "$4" 2>/dev/null
         let options = PracticeOptions {
             include_whole_song: true,
             section_keys: vec![],
+            tempo_percent: 100,
             parts: (1..=2)
                 .map(|n| PartSettings {
                     key: format!("part-{n}"),

@@ -14,7 +14,7 @@ test("practice defaults persist validated sounds and mix settings and tolerate u
     assert.deepEqual(readPracticeDefaults(), {});
     const defaults = {
       foreground_sound: { bank: 0, program: 0 }, background_sound: { bank: 1, program: 40 },
-      background_reduction_db: 12, metronome_enabled: true, metronome_db: -15,
+      background_reduction_db: 12, metronome_enabled: true, metronome_db: -15, tempo_percent: 150,
     };
     savePracticeDefaults(defaults);
     assert.deepEqual(readPracticeDefaults(), defaults);
@@ -30,6 +30,12 @@ test("practice defaults persist validated sounds and mix settings and tolerate u
     assert.equal(options.background_reduction_db, 12);
     assert.equal(options.metronome_db, -15);
     assert.equal(options.metronome_enabled, true);
+    assert.equal(options.tempo_percent, 150);
+    assert.equal(newPractice([]).tempo_percent, 100);
+    for (const tempo of [0, 9, 301, 100.5, "100", null]) {
+      stored = JSON.stringify({ tempo_percent: tempo, metronome_enabled: true });
+      assert.deepEqual(readPracticeDefaults(), { metronome_enabled: true });
+    }
     stored = JSON.stringify({ foreground_sound: { bank: -1, program: 0 }, background_sound: { bank: 0, program: 256 }, background_reduction_db: 61, metronome_enabled: "true", metronome_db: -61 });
     assert.deepEqual(readPracticeDefaults(), {});
     stored = JSON.stringify({ foreground_sound: { bank: 65535, program: 255, name: "Extra data" }, background_reduction_db: 0, metronome_db: 0, metronome_enabled: false });

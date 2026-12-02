@@ -572,6 +572,9 @@ fn validate_zip_directory(bytes: &[u8]) -> Result<usize> {
 
 impl PracticeOptions {
     pub fn validate(&self, parts: &[PracticePart], catalog: &SoundCatalog) -> Result<()> {
+        if !(10..=300).contains(&self.tempo_percent) {
+            return Err("Tempo must be a whole percentage from 10 to 300".into());
+        }
         if !self.background_reduction_db.is_finite()
             || !(0.0..=60.0).contains(&self.background_reduction_db)
             || !self.metronome_db.is_finite()
@@ -916,6 +919,7 @@ mod tests {
         PracticeOptions {
             include_whole_song: true,
             section_keys: vec![],
+            tempo_percent: 100,
             parts: (1..=3)
                 .map(|index| PartSettings {
                     key: format!("part-{index}"),
@@ -1169,6 +1173,31 @@ mod tests {
         assert!(request
             .validate(&score.parts().unwrap(), &catalog())
             .is_err());
+    }
+
+    #[test]
+    fn tempo_percent_defaults_and_validates_whole_percentages() {
+        let score = source();
+        let parts = score.parts().unwrap();
+        let mut request = options();
+        for value in [10, 100, 300] {
+            request.tempo_percent = value;
+            assert!(request.validate(&parts, &catalog()).is_ok());
+        }
+        for value in [0, 9, 301] {
+            request.tempo_percent = value;
+            assert!(request.validate(&parts, &catalog()).is_err());
+        }
+        let mut json = serde_json::to_value(options()).unwrap();
+        json.as_object_mut().unwrap().remove("tempo_percent");
+        assert_eq!(
+            serde_json::from_value::<PracticeOptions>(json.clone())
+                .unwrap()
+                .tempo_percent,
+            100
+        );
+        json["tempo_percent"] = json!(99.5);
+        assert!(serde_json::from_value::<PracticeOptions>(json).is_err());
     }
 
     #[test]

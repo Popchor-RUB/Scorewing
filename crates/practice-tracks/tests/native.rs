@@ -191,6 +191,7 @@ fn options() -> PracticeOptions {
     PracticeOptions {
         include_whole_song: true,
         section_keys: vec![],
+        tempo_percent: 100,
         parts: (1..=3)
             .map(|index| PartSettings {
                 key: format!("part-{index}"),
@@ -472,6 +473,52 @@ fn assert_audio_duration(label: &str, section: &[f32], reference: &[f32]) {
         section.len(),
         reference.len()
     );
+}
+
+#[test]
+#[ignore = "Requires MuseScore 4.7.x, MS Basic, FFmpeg, and an isolated Linux profile"]
+fn native_export_tempo_scales_default_and_written_rates_in_whole_song_and_section() {
+    let mut profile = Native::new();
+    let part = |bar, marking: &str| {
+        route_bar(bar, &format!("<voice>{marking}</voice>"))
+            .replace("<Tempo><tempo>2</tempo><text>120</text></Tempo>", "")
+    };
+    let tempo = |beats_per_second| {
+        format!("<Tempo><tempo>{beats_per_second}</tempo><followText>0</followText><text>Tempo</text></Tempo>")
+    };
+    let rehearsal = "<RehearsalMark><text>A</text></RehearsalMark>";
+    let source = section_score(
+        &[
+            part(1, ""),
+            part(2, &tempo(1.0)),
+            part(3, rehearsal),
+            part(4, &tempo(2.5)),
+        ],
+        false,
+    );
+    let reference = section_score(
+        &[
+            part(1, &tempo(1.5)),
+            part(2, &tempo(0.75)),
+            part(3, rehearsal),
+            part(4, &tempo(1.875)),
+        ],
+        false,
+    );
+    let mut settings = section_settings("measure-3");
+    settings.include_whole_song = true;
+    settings.metronome_enabled = true;
+    settings.tempo_percent = 75;
+    let rendered = profile.export(&source, &settings, Some("false"));
+    settings.tempo_percent = 100;
+    let expected = profile.export(&reference, &settings, Some("false"));
+    for (name, (actual, expected)) in ["Whole song", "Rehearsal section"]
+        .into_iter()
+        .zip(rendered.iter().zip(&expected))
+    {
+        assert_audio_duration(name, actual, expected);
+        assert!(correlation(actual, expected) > 0.95, "{name} audio differs");
+    }
 }
 
 #[test]

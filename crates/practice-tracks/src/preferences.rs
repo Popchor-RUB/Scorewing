@@ -1,4 +1,4 @@
-//! A journaled, temporary change of MuseScore's native metronome preference.
+//! Temporary MuseScore renderer preferences with crash recovery.
 use crate::Result;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
@@ -6,6 +6,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 const KEY: &str = "application/playback/metronomeEnabled";
+const PLUGIN_KEY: &str = "application/paths/myPlugins";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 enum Store {
@@ -17,6 +18,14 @@ enum Store {
 #[derive(Debug, Serialize, Deserialize)]
 struct Journal {
     store: Store,
+    original: Option<String>,
+    applied: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    plugin: Option<PluginChange>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct PluginChange {
     original: Option<String>,
     applied: String,
 }
@@ -92,6 +101,7 @@ impl MetronomePreference {
             store,
             original,
             applied,
+            plugin: None,
         };
         atomic_write(
             &journal_path,
@@ -126,6 +136,44 @@ impl MetronomePreference {
         Ok(())
     }
 
+    #[cfg(any(test, target_os = "windows", target_os = "macos"))]
+    pub(crate) fn set_plugin_path(&mut self, plugins: &Path) -> Result<()> {
+        if self.restored || self.journal.plugin.is_some() {
+            return Err(
+                "The temporary MuseScore plugin path has already been set or restored.".into(),
+            );
+        }
+        let path = plugins.to_str().ok_or("Plugin path must be valid UTF-8.")?;
+        if !plugins.is_absolute() || path.chars().any(char::is_control) {
+            return Err("Plugin path must be absolute and contain no control characters.".into());
+        }
+        let applied = match &self.journal.store {
+            Store::Ini(_) => format!("\"{}\"", path.replace('\\', "\\\\").replace('"', "\\\"")),
+            #[cfg(target_os = "macos")]
+            Store::Defaults => path.to_owned(),
+        };
+        let original = self.journal.store.read_plugin()?;
+        self.journal.plugin = Some(PluginChange { original, applied });
+        // Keep the in-memory journal in sync even if replacing the on-disk file
+        // succeeds but syncing its parent directory fails.
+        atomic_write(
+            &self.journal_path,
+            &serde_json::to_vec(&self.journal).map_err(|e| e.to_string())?,
+        )?;
+        let change = self.journal.plugin.as_ref().unwrap();
+        if self.journal.store.read_plugin()? != change.original {
+            return Err("MuseScore's plugin preference changed before it could be updated; recovery journal retained.".into());
+        }
+        self.journal.store.write_plugin(Some(&change.applied))?;
+        if self.journal.store.read_plugin()?.as_deref() != Some(&change.applied) {
+            return Err(
+                "MuseScore's plugin preference could not be verified. Rendering was stopped."
+                    .into(),
+            );
+        }
+        Ok(())
+    }
+
     #[cfg(test)]
     pub(crate) fn begin_test(recovery_dir: &Path, path: &Path, enabled: bool) -> Result<Self> {
         Self::begin_store(recovery_dir, Store::Ini(path.to_path_buf()), enabled)
@@ -139,6 +187,27 @@ impl Drop for MetronomePreference {
 }
 
 fn restore_journal(journal: &Journal) -> Result<()> {
+    let metronome = restore_metronome(journal);
+    #[cfg(any(test, target_os = "windows", target_os = "macos"))]
+    let plugin = journal
+        .plugin
+        .as_ref()
+        .map(|change| restore_plugin(&journal.store, change))
+        .unwrap_or(Ok(()));
+    #[cfg(not(any(test, target_os = "windows", target_os = "macos")))]
+    let plugin: Result<()> = if journal.plugin.is_some() {
+        Err("A plugin preference recovery journal from another platform cannot be restored.".into())
+    } else {
+        Ok(())
+    };
+    match (metronome, plugin) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(a), Err(b)) => Err(format!("{a}\n{b}")),
+        (Err(error), _) | (_, Err(error)) => Err(error),
+    }
+}
+
+fn restore_metronome(journal: &Journal) -> Result<()> {
     let current = journal.store.read()?;
     if current == journal.original {
         return Ok(());
@@ -149,6 +218,22 @@ fn restore_journal(journal: &Journal) -> Result<()> {
     journal.store.write(journal.original.as_deref()).map_err(|e| format!("Could not restore MuseScore's metronome preference; recovery journal retained: {e}"))?;
     if journal.store.read()? != journal.original {
         return Err("MuseScore metronome preference restoration could not be verified; recovery journal retained.".into());
+    }
+    Ok(())
+}
+
+#[cfg(any(test, target_os = "windows", target_os = "macos"))]
+fn restore_plugin(store: &Store, change: &PluginChange) -> Result<()> {
+    let current = store.read_plugin()?;
+    if current == change.original {
+        return Ok(());
+    }
+    if current.as_deref() != Some(&change.applied) {
+        return Err("MuseScore's plugin preference changed during rendering; it was not overwritten and the recovery journal was retained.".into());
+    }
+    store.write_plugin(change.original.as_deref())?;
+    if store.read_plugin()? != change.original {
+        return Err("MuseScore plugin preference restoration could not be verified; recovery journal retained.".into());
     }
     Ok(())
 }
@@ -167,11 +252,9 @@ impl Store {
         }
         #[cfg(target_os = "windows")]
         {
-            std::env::var_os("APPDATA")
-                .map(|p| Self::Ini(PathBuf::from(p).join("MuseScore/MuseScore4.ini")))
-                .ok_or_else(|| {
-                    "Cannot locate MuseScore release preferences: APPDATA is unavailable.".into()
-                })
+            Ok(Self::Ini(
+                windows_roaming_app_data()?.join("MuseScore/MuseScore4.ini"),
+            ))
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {
@@ -272,6 +355,126 @@ impl Store {
             }
         }
     }
+
+    #[cfg(any(test, target_os = "windows", target_os = "macos"))]
+    fn read_plugin(&self) -> Result<Option<String>> {
+        match self {
+            Self::Ini(path) => {
+                let text = read_ini(path)?;
+                Ok(plugin_field(&text)?
+                    .map(|field| text[field.value_start..field.value_end].to_owned()))
+            }
+            #[cfg(target_os = "macos")]
+            Self::Defaults => {
+                let output = std::process::Command::new("/usr/bin/defaults")
+                    .args(["read", "org.musescore.MuseScore4", PLUGIN_KEY])
+                    .output()
+                    .map_err(|e| format!("Cannot read MuseScore plugin preference: {e}"))?;
+                if !output.status.success() {
+                    if String::from_utf8_lossy(&output.stderr).contains("does not exist") {
+                        return Ok(None);
+                    }
+                    return Err(format!(
+                        "Cannot read MuseScore plugin preference: {}",
+                        String::from_utf8_lossy(&output.stderr)
+                    ));
+                }
+                let kind = std::process::Command::new("/usr/bin/defaults")
+                    .args(["read-type", "org.musescore.MuseScore4", PLUGIN_KEY])
+                    .output()
+                    .map_err(|e| e.to_string())?;
+                if !kind.status.success()
+                    || !String::from_utf8_lossy(&kind.stdout)
+                        .to_ascii_lowercase()
+                        .contains("string")
+                {
+                    return Err(
+                        "Unsupported MuseScore plugin preference type; expected a string.".into(),
+                    );
+                }
+                let value = String::from_utf8(output.stdout)
+                    .map_err(|_| "MuseScore plugin preference is not UTF-8.")?;
+                Ok(Some(value.strip_suffix('\n').unwrap_or(&value).to_owned()))
+            }
+        }
+    }
+
+    #[cfg(any(test, target_os = "windows", target_os = "macos"))]
+    fn write_plugin(&self, value: Option<&str>) -> Result<()> {
+        match self {
+            Self::Ini(path) => {
+                let text = read_ini(path)?;
+                let edited = edit_plugin_ini(&text, value)?;
+                atomic_write(path, edited.as_bytes())
+            }
+            #[cfg(target_os = "macos")]
+            Self::Defaults => {
+                let mut command = std::process::Command::new("/usr/bin/defaults");
+                if let Some(value) = value {
+                    command.args([
+                        "write",
+                        "org.musescore.MuseScore4",
+                        PLUGIN_KEY,
+                        "-string",
+                        value,
+                    ]);
+                } else {
+                    if self.read_plugin()?.is_none() {
+                        return Ok(());
+                    }
+                    command.args(["delete", "org.musescore.MuseScore4", PLUGIN_KEY]);
+                }
+                let output = command
+                    .output()
+                    .map_err(|e| format!("Cannot update MuseScore plugin preference: {e}"))?;
+                if output.status.success() {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "Cannot update MuseScore plugin preference: {}",
+                        String::from_utf8_lossy(&output.stderr)
+                    ))
+                }
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn windows_roaming_app_data() -> Result<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::Com::CoTaskMemFree;
+    use windows_sys::Win32::UI::Shell::{
+        FOLDERID_RoamingAppData, SHGetKnownFolderPath, KF_FLAG_DONT_VERIFY,
+    };
+    let mut raw = std::ptr::null_mut();
+    // The shell allocates a NUL-terminated UTF-16 path, released with CoTaskMemFree.
+    unsafe {
+        let status = SHGetKnownFolderPath(
+            &FOLDERID_RoamingAppData,
+            KF_FLAG_DONT_VERIFY as u32,
+            std::ptr::null_mut(),
+            &mut raw,
+        );
+        if status < 0 || raw.is_null() {
+            CoTaskMemFree(raw.cast());
+            return Err(format!(
+                "Cannot locate Windows roaming application data (HRESULT {status:#x})."
+            ));
+        }
+        let mut len = 0;
+        while *raw.add(len) != 0 {
+            len += 1;
+        }
+        let path = PathBuf::from(std::ffi::OsString::from_wide(std::slice::from_raw_parts(
+            raw, len,
+        )));
+        CoTaskMemFree(raw.cast());
+        if !path.is_absolute() {
+            return Err("Windows roaming application data path is not absolute.".into());
+        }
+        Ok(path)
+    }
 }
 
 fn validate_bool(value: &str) -> Result<()> {
@@ -323,11 +526,103 @@ fn read_ini(path: &Path) -> Result<String> {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn isolated_plugin_config(config_dir: &Path, plugins: &Path) -> Result<()> {
+    let Store::Ini(source) = Store::discover()?;
+    let text = read_ini(&source)?;
+    let path = plugins.to_str().ok_or("Plugin path must be valid UTF-8.")?;
+    if !plugins.is_absolute() || path.chars().any(char::is_control) {
+        return Err("Plugin path must be absolute and contain no control characters.".into());
+    }
+    let value = format!("\"{}\"", path.replace('\\', "\\\\").replace('"', "\\\""));
+    let updated = edit_plugin_ini(&text, Some(&value))?;
+    let target = config_dir.join("MuseScore");
+    fs::create_dir_all(&target)
+        .map_err(|e| format!("Cannot create isolated MuseScore configuration: {e}"))?;
+    fs::write(target.join("MuseScore4.ini"), updated)
+        .map_err(|e| format!("Cannot write isolated MuseScore configuration: {e}"))
+}
+
 struct Field {
     line_start: usize,
     line_end: usize,
     value_start: usize,
     value_end: usize,
+}
+
+fn plugin_field(text: &str) -> Result<Option<Field>> {
+    let mut section = "";
+    let mut found = None;
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        let content = line.trim_end_matches(['\r', '\n']);
+        let trimmed = content.trim();
+        if trimmed.starts_with('[') {
+            if !trimmed.ends_with(']') {
+                return Err("Unsupported malformed MuseScore INI section.".into());
+            }
+            section = &trimmed[1..trimmed.len() - 1];
+        } else if !trimmed.starts_with([';', '#']) {
+            if let Some(equals) = content.find('=') {
+                let key = content[..equals].trim();
+                let canonical = (section == "application" && key == "paths\\myPlugins")
+                    || (section == "application/paths" && key == "myPlugins")
+                    || (section == "General" && key == PLUGIN_KEY);
+                if canonical {
+                    if found.is_some() {
+                        return Err("Ambiguous duplicate MuseScore plugin preferences.".into());
+                    }
+                    found = Some(Field {
+                        line_start: offset,
+                        line_end: offset + line.len(),
+                        value_start: offset + equals + 1,
+                        value_end: offset + content.len(),
+                    });
+                } else if key.to_ascii_lowercase().contains("myplugins") {
+                    return Err("Unsupported MuseScore plugin preference layout.".into());
+                }
+            }
+        }
+        offset += line.len();
+    }
+    Ok(found)
+}
+
+fn edit_plugin_ini(text: &str, value: Option<&str>) -> Result<String> {
+    if let Some(field) = plugin_field(text)? {
+        let mut output = text.to_owned();
+        if let Some(value) = value {
+            output.replace_range(field.value_start..field.value_end, value);
+        } else {
+            output.replace_range(field.line_start..field.line_end, "");
+        }
+        return Ok(output);
+    }
+    let Some(value) = value else {
+        return Ok(text.to_owned());
+    };
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut output = text.to_owned();
+    if !output.is_empty() && !output.ends_with('\n') {
+        output.push_str(newline);
+    }
+    let insertion = output
+        .split_inclusive('\n')
+        .scan(0usize, |offset, line| {
+            let start = *offset;
+            *offset += line.len();
+            Some((start, line))
+        })
+        .find(|(_, line)| line.trim() == "[application]")
+        .map(|(start, line)| start + line.len());
+    if let Some(index) = insertion {
+        output.insert_str(index, &format!("paths\\myPlugins={value}{newline}"));
+    } else {
+        output.push_str(&format!(
+            "[application]{newline}paths\\myPlugins={value}{newline}"
+        ));
+    }
+    Ok(output)
 }
 
 fn ini_field(text: &str) -> Result<Option<Field>> {
@@ -439,6 +734,64 @@ fn sync_parent(path: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn plugin_transaction_restores_raw_value_and_handles_independent_conflicts() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prefs.ini");
+        let original = "[application]\r\npaths\\myPlugins=  \"old; path\"  \r\nplayback\\metronomeEnabled=false\r\nother=1\r\n";
+        fs::write(&path, original).unwrap();
+        let store = Store::Ini(path.clone());
+        let mut guard = MetronomePreference::begin_store(dir.path(), store.clone(), true).unwrap();
+        let plugin_path = dir.path().join("plügins \"quoted\"; here");
+        guard.set_plugin_path(&plugin_path).unwrap();
+        assert!(store
+            .read_plugin()
+            .unwrap()
+            .unwrap()
+            .contains("\\\"quoted\\\""));
+        guard.restore().unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        drop(guard);
+
+        let mut guard = MetronomePreference::begin_store(dir.path(), store.clone(), true).unwrap();
+        guard.set_plugin_path(&plugin_path).unwrap();
+        store.write(Some("0")).unwrap();
+        assert!(guard.restore().is_err());
+        assert_eq!(
+            store.read_plugin().unwrap().as_deref(),
+            Some("  \"old; path\"  ")
+        );
+        assert_eq!(store.read().unwrap().as_deref(), Some("0"));
+        assert!(guard.journal_path.exists());
+        drop(guard);
+    }
+
+    #[test]
+    fn plugin_absence_conflicts_and_legacy_journal() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::Ini(dir.path().join("prefs.ini"));
+        let legacy = serde_json::json!({"store": store, "original": null, "applied": "true"});
+        let parsed: Journal = serde_json::from_value(legacy).unwrap();
+        assert!(parsed.plugin.is_none());
+        let mut guard = MetronomePreference::begin_store(dir.path(), store.clone(), true).unwrap();
+        guard.set_plugin_path(&dir.path().join("plugins")).unwrap();
+        store.write_plugin(Some("\"user change\"")).unwrap();
+        assert!(guard.restore().is_err());
+        assert_eq!(store.read().unwrap(), None);
+        assert_eq!(
+            store.read_plugin().unwrap().as_deref(),
+            Some("\"user change\"")
+        );
+        assert!(guard.journal_path.exists());
+        drop(guard);
+        assert!(plugin_field("[application]\npaths\\myPlugins=a\npaths\\myPlugins=b\n").is_err());
+        assert!(plugin_field("[other]\nmyPlugins=a\n").is_err());
+        assert_eq!(
+            edit_plugin_ini("[application]", Some("\"temp\"")).unwrap(),
+            "[application]\npaths\\myPlugins=\"temp\"\n"
+        );
+    }
+
     #[test]
     fn restores_on_off_absent_and_preserves_unrelated_preferences() {
         for original in [Some("true"), Some("false"), None] {

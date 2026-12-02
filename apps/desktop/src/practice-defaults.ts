@@ -1,4 +1,4 @@
-import type { PracticeDefaults } from "./model.ts";
+import { validTempoPercent, type PracticeDefaults } from "./model.ts";
 
 export const PRACTICE_DEFAULTS_KEY = "voiceweaver.practice-defaults.v1";
 
@@ -18,6 +18,7 @@ function validDefaults(value: unknown): PracticeDefaults {
     if (typeof level === "number" && Number.isFinite(level) && level >= min && level <= max) defaults[field] = level;
   }
   if (typeof stored.metronome_enabled === "boolean") defaults.metronome_enabled = stored.metronome_enabled;
+  if (typeof stored.tempo_percent === "number" && validTempoPercent(stored.tempo_percent)) defaults.tempo_percent = stored.tempo_percent;
   return defaults;
 }
 

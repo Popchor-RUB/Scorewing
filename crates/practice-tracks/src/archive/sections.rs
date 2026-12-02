@@ -275,15 +275,19 @@ fn inherited_tempos(score: &ScoreArchive) -> Vec<Option<Arc<Element>>> {
     for staff in children(score.master(), "Staff") {
         for (index, measure) in children(staff, "Measure").enumerate() {
             visit(measure, &mut |node| {
-                if node.name == "Tempo" {
-                    let mut tempo = node.clone();
-                    tempo
-                        .children
-                        .retain(|child| child.as_element().is_none_or(|e| e.name != "eid"));
-                    // Restore the normalized rate; do not reinterpret relative tempo text.
-                    set_child(&mut tempo, "followText", "0");
-                    changes[index] = Some(Arc::new(tempo));
+                if node.name != "Tempo"
+                    || child_text(node, "play")
+                        .is_some_and(|value| matches!(value.trim(), "0" | "false"))
+                {
+                    return;
                 }
+                let mut tempo = node.clone();
+                tempo
+                    .children
+                    .retain(|child| child.as_element().is_none_or(|e| e.name != "eid"));
+                // Restore the normalized rate; do not reinterpret relative tempo text.
+                set_child(&mut tempo, "followText", "0");
+                changes[index] = Some(Arc::new(tempo));
             });
         }
     }
@@ -468,7 +472,7 @@ mod tests {
     #[test]
     fn section_copies_remove_navigation_and_restore_inherited_tempo() {
         let source = score(
-            r#"<Measure><startRepeat/><voice><Tempo><tempo>1</tempo><text>60</text></Tempo><Jump/><Marker/></voice></Measure>
+            r#"<Measure><startRepeat/><voice><Tempo><tempo>1</tempo><text>60</text></Tempo><Tempo><play>0</play><tempo>3</tempo></Tempo><Jump/><Marker/></voice></Measure>
           <Measure><endRepeat>2</endRepeat><voice><RehearsalMark><text>A</text></RehearsalMark><Spanner type="Volta"/><Chord/></voice></Measure>"#,
         );
         let section = &source.rehearsal_sections().unwrap()[1];

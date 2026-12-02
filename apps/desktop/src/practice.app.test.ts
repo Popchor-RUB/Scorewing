@@ -371,10 +371,23 @@ test("practice UI configures sounds, validates exports, reports progress and ret
     await app.click('[data-mode="practice"]');
     assert.equal(app.find<HTMLInputElement>("#background-reduction").value, "9", "Back preserves practice levels");
     assert.equal(app.find<HTMLInputElement>("#foreground_sound-0").value, "Piano", "Back preserves practice sounds");
+    assert.equal(app.find<HTMLInputElement>("#practice-tempo").value, "100");
+    assert.ok(app.find<HTMLButtonElement>('[data-action="practice-tempo-reset"]').disabled);
+    for (const value of ["", "9", "301", "100.5"]) {
+      await app.input("#practice-tempo", value);
+      assert.equal(app.find("#practice-tempo").getAttribute("aria-invalid"), "true");
+      assert.ok(app.find<HTMLButtonElement>('[data-action="practice-export"]').disabled);
+      assert.equal(app.find("#practice-tempo-error").getAttribute("role"), "alert");
+    }
+    for (const value of ["10", "300"]) {
+      await app.input("#practice-tempo", value);
+      assert.equal(app.find("#practice-tempo").getAttribute("aria-invalid"), "false");
+    }
+    await app.input("#practice-tempo", "125");
     await app.click('[data-action="practice-export"]');
     assert.equal(requests.length, 1);
     assert.deepEqual(requests[0].options, {
-      include_whole_song: true, section_keys: [],
+      include_whole_song: true, section_keys: [], tempo_percent: 125,
       parts: [
         { key: "one", foreground_sound: { bank: 0, program: 0 }, background_sound: { bank: 0, program: 40 }, include_in_background: false, create_track: true },
         { key: "two", foreground_sound: null, background_sound: { bank: 0, program: 40 }, include_in_background: true, create_track: false },
@@ -388,6 +401,7 @@ test("practice UI configures sounds, validates exports, reports progress and ret
     await app.event("practice-progress", { id: "/scores/unrelated.mscz", stage: "Wrong score", completed: 1, running: 1, total: 2 });
     assert.doesNotMatch(app.document.body.textContent!, /Wrong score/);
     await app.event("practice-progress", { id: "/scores/first.mscz", stage: "Rendering Violin", completed: 1, running: 1, total: 2 });
+    assert.equal(app.find<HTMLInputElement>("#practice-tempo").value, "125");
     assert.match(app.find(".practice-progress").textContent!, /Rendering Violin.*1.*2/s);
     assert.ok(app.find(".practice-progress").closest('[role="dialog"]'));
     assert.match(app.find(".practice-progress").textContent!, /1 export currently running/);
@@ -419,6 +433,8 @@ test("practice UI configures sounds, validates exports, reports progress and ret
     await app.click('[data-action="practice-partial-open-folder"]');
     assert.equal(folderAttempts, 2);
     assert.doesNotMatch(app.find(".practice-results").textContent!, /File browser unavailable/);
+    await app.click('[data-action="practice-tempo-reset"]');
+    assert.equal(app.find<HTMLInputElement>("#practice-tempo").value, "100");
     await app.click('[data-action="practice-export"]');
     await act(async () => { finish!(null); }); await app.settle();
     assert.match(app.find(".status").textContent!, /Export cancelled/);
@@ -431,6 +447,7 @@ test("practice UI configures sounds, validates exports, reports progress and ret
     nextPath = "/scores/second.mscx";
     await app.menu("open-score");
     await app.click('[data-mode="practice"]');
+    assert.equal(app.find<HTMLInputElement>("#practice-tempo").value, "125", "reset and abandoned export do not replace the last exported tempo");
     assert.equal(app.find<HTMLInputElement>("#background-reduction").value, "6", "unsaved levels reset on the next score");
     assert.equal(app.find<HTMLInputElement>("#practice-metronome").checked, true);
     assert.equal(app.find<HTMLInputElement>("#metronome-level").value, "-6");

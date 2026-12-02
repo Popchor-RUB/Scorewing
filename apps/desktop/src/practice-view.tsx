@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Button } from "./components/ui/button.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Input } from "./components/ui/input.tsx";
+import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "./components/ui/input-group.tsx";
 import { Field, FieldError, FieldGroup, FieldLabel } from "./components/ui/field.tsx";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "./components/ui/dialog.tsx";
 import type {
@@ -10,6 +11,7 @@ import type {
   PracticeResult, PracticeSection, PresetId,
 } from "./model.ts";
 import { SoundPicker } from "./sound-picker.tsx";
+import { validTempoPercent } from "./model.ts";
 
 export interface PracticeViewProps {
   parts: PracticePart[];
@@ -95,6 +97,7 @@ export function PracticeView({
   const rangeCount = Number(options.include_whole_song) + options.section_keys.length;
   const backgroundInvalid = !Number.isFinite(options.background_reduction_db) || options.background_reduction_db < 0 || options.background_reduction_db > 60;
   const metronomeInvalid = !Number.isFinite(options.metronome_db) || options.metronome_db < -60 || options.metronome_db > 0;
+  const tempoInvalid = !validTempoPercent(options.tempo_percent);
   const mix = <div className="practice-mix-controls flex flex-col gap-5">
     <div><h3>Practice mix</h3><p className="flex justify-between muted"><span>Foreground</span><span>0 dB</span></p></div>
     <FieldGroup>
@@ -207,7 +210,24 @@ export function PracticeView({
         {!compact && <aside className="workspace-pane practice-mix" aria-label="Practice mix"><div className="pane-body">{mix}</div></aside>}
       </div>
       <footer className="workspace-footer"><p className="muted">{trackCount} instruments · {rangeCount} ranges<span className="sr-only"> · 192 kbps MP3 · Source score stays intact</span></p>
-        <Button disabled={instrumentsDisabled} data-action="practice-export" onClick={onExport}>{rendering ? "Rendering…" : "Create Practice Tracks"}</Button>
+        <div className="practice-footer-actions">
+          <Field className="practice-tempo" data-invalid={tempoInvalid} data-disabled={busy}>
+            <div className="practice-tempo-row">
+              <FieldLabel htmlFor="practice-tempo">Tempo</FieldLabel>
+              <InputGroup>
+                <InputGroupInput id="practice-tempo" type="number" min={10} max={300} step={1} disabled={busy}
+                  aria-invalid={tempoInvalid} aria-describedby={tempoInvalid ? "practice-tempo-error" : undefined}
+                  value={Number.isFinite(options.tempo_percent) ? options.tempo_percent : ""}
+                  onChange={(event) => { options.tempo_percent = event.target.valueAsNumber; onOptionsChange(); }} />
+                <InputGroupAddon align="inline-end"><InputGroupText>%</InputGroupText></InputGroupAddon>
+              </InputGroup>
+              <Button variant="ghost" size="sm" data-action="practice-tempo-reset" disabled={busy || options.tempo_percent === 100}
+                onClick={() => { options.tempo_percent = 100; onOptionsChange(); }}>Reset to 100%</Button>
+            </div>
+            {tempoInvalid && <FieldError id="practice-tempo-error">Enter a whole number from 10 to 300%.</FieldError>}
+          </Field>
+          <Button disabled={instrumentsDisabled || tempoInvalid} data-action="practice-export" onClick={onExport}>{rendering ? "Rendering…" : "Create Practice Tracks"}</Button>
+        </div>
       </footer>
     </div>
     {compact && <Dialog open={mixOpen} onOpenChange={setMixOpen}><DialogContent className="practice-mix-sheet">

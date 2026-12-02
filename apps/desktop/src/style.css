@@ -264,6 +264,11 @@ label { cursor: pointer; }
 .workspace-footer, .workspace-command-bar { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; min-height: 49px; border-top: 1px solid var(--border); background: var(--muted); }
 .workspace-footer > .button:last-child, .workspace-command-bar > .button:last-child { min-width: 194px; }
 .workspace-footer > p, .workspace-footer > span, .workspace-command-bar > p { font-size: 12px; color: var(--muted-foreground); }
+.practice-footer-actions, .practice-tempo-row { display: flex; align-items: center; gap: 8px; }
+.practice-footer-actions { flex-wrap: wrap; justify-content: flex-end; }
+.practice-tempo { width: auto; }
+.practice-tempo-row [data-slot="input-group"] { width: 92px; }
+.practice-footer-actions > .button { min-width: 194px; }
 .status-bar { display: flex; gap: 16px; align-items: start; border-top: 1px solid var(--border); padding: 5px 16px; min-height: 28px; font-size: 11px; }
 .status { flex: 1; min-width: 0; white-space: pre-line; overflow-wrap: anywhere; max-height: min(130px, 25dvh); overflow: auto; }
 .status-context { flex-shrink: 0; }

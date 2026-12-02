@@ -102,12 +102,13 @@ export interface PracticeOptions {
   parts: PracticePartOptions[];
   include_whole_song: boolean;
   section_keys: string[];
+  tempo_percent: number;
   background_reduction_db: number;
   metronome_enabled: boolean;
   metronome_db: number;
 }
 export type PracticeDefaults = Partial<Pick<PracticePartOptions, "foreground_sound" | "background_sound"> &
-  Pick<PracticeOptions, "background_reduction_db" | "metronome_enabled" | "metronome_db">>;
+  Pick<PracticeOptions, "background_reduction_db" | "metronome_enabled" | "metronome_db" | "tempo_percent">>;
 export interface PracticeConfig { executable: string | null; soundfont: string | null }
 export interface PracticeEnvironment extends PracticeConfig {
   version: string | null;
@@ -135,6 +136,7 @@ export function newPractice(parts: PracticePart[], defaults: PracticeDefaults = 
   return {
     include_whole_song: true,
     section_keys: sections.map((section) => section.key),
+    tempo_percent: defaults.tempo_percent ?? 100,
     parts: parts.map((part) => ({
       key: part.key, foreground_sound: defaults.foreground_sound ?? part.existing_preset,
       background_sound: defaults.background_sound ?? part.existing_preset,
@@ -147,6 +149,8 @@ export function newPractice(parts: PracticePart[], defaults: PracticeDefaults = 
 }
 
 export function practiceOptions(options: PracticeOptions, presets: SoundPreset[]): PracticeOptions {
+  if (!validTempoPercent(options.tempo_percent))
+    throw new Error("Tempo must be a whole number between 10 and 300%.");
   if (!options.include_whole_song && !options.section_keys.length)
     throw new Error("Choose the whole song or at least one rehearsal section.");
   if (!options.parts.some((part) => part.create_track))
@@ -163,6 +167,10 @@ export function practiceOptions(options: PracticeOptions, presets: SoundPreset[]
       throw new Error(`Choose an MS Basic background sound for instrument ${index + 1}.`);
   }
   return structuredClone(options);
+}
+
+export function validTempoPercent(value: number): boolean {
+  return Number.isInteger(value) && value >= 10 && value <= 300;
 }
 
 export type StemDirection = "up" | "down";

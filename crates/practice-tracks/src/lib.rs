@@ -6,6 +6,7 @@ mod output;
 mod preferences;
 pub mod renderer;
 pub mod service;
+mod tempo;
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -69,6 +70,8 @@ pub struct PracticeOptions {
     pub include_whole_song: bool,
     #[serde(default)]
     pub section_keys: Vec<String>,
+    #[serde(default = "default_tempo_percent")]
+    pub tempo_percent: u16,
     pub background_reduction_db: f64,
     pub metronome_enabled: bool,
     pub metronome_db: f64,
@@ -76,6 +79,10 @@ pub struct PracticeOptions {
 
 fn include_whole_song() -> bool {
     true
+}
+
+fn default_tempo_percent() -> u16 {
+    100
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]

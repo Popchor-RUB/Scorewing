@@ -207,6 +207,16 @@ pub(crate) fn run(
     timeout: Duration,
     cancelled: &AtomicBool,
 ) -> Result<String> {
+    run_with_config(executable, arguments, timeout, cancelled, None)
+}
+
+pub(crate) fn run_with_config(
+    executable: &Path,
+    arguments: &[OsString],
+    timeout: Duration,
+    cancelled: &AtomicBool,
+    config_dir: Option<&Path>,
+) -> Result<String> {
     if cancelled.load(Ordering::Relaxed) {
         return Err("Export cancelled.".into());
     }
@@ -220,6 +230,9 @@ pub(crate) fn run(
             "MUSESAMPLER_PATH",
             if cfg!(windows) { "NUL" } else { "/dev/null" },
         );
+    if let Some(config_dir) = config_dir {
+        command.env("XDG_CONFIG_HOME", config_dir);
+    }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;

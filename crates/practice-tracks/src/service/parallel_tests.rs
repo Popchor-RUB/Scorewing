@@ -168,6 +168,7 @@ printf '%s' "$n" >> "$4"
         let options = PracticeOptions {
             include_whole_song: true,
             section_keys: vec![],
+            tempo_percent: 100,
             parts: (1..=parts)
                 .map(|n| PartSettings {
                     key: format!("part-{n}"),

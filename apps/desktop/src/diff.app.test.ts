@@ -5,14 +5,85 @@ import { newArrangement, operation, type Inspection } from "./model.ts";
 import { mountTestApp } from "./test-support.ts";
 
 function score(path: string): Inspection {
-  return { id: path, path, name: path.split("/").pop()!, error: null, format: "musicxml", parts: [] };
+  return { id: path, path, name: path.split("/").pop()!, error: null, format: "musicxml", parts: [
+    { id: "P1", name: "Violin", instrument_names: [], voice_count: 1, split_plans: { chords: [], voices: [] } },
+  ] };
 }
+const violinPair = [{ older: { part_id: "P1", staff: 1 }, newer: { part_id: "P1", staff: 1 } }];
 
-test("diff requires an older version and produces the desktop operation", () => {
+test("staff matcher disambiguates duplicates, moves assignments and exports complete pairs only", async () => {
+  const requests: Record<string, unknown>[] = [];
+  const app = await mountTestApp((command, args) => {
+    if (command === "open_files") return ["/old.xml", "/new.xml"];
+    if (command === "inspect_file") {
+      const base = score(String(args.path));
+      const part = base.parts[0];
+      base.parts = [
+        { ...part, id: "piano", name: " Piano ", staff_count: 2, visible: false },
+        { ...part, id: "dup1", name: "Flute" },
+        { ...part, id: "dup2", name: "Flute" },
+      ];
+      return base;
+    }
+    if (command === "release_document") return;
+    if (command === "export_document") { requests.push(args); return null; }
+    throw new Error(`Unexpected ${command}`);
+  });
+  try {
+    await app.menu("open-score");
+    await app.click('[data-action="compare-diff"]');
+    assert.match(app.find(".matcher").textContent!, /2 complete pairs/);
+    assert.match(app.find('[aria-label="older staves"]').textContent!, /Flute · 3.*Flute · 4/);
+    await app.click('[aria-label="Remove pair 1"]');
+    await app.click('[aria-label="Remove pair 1"]');
+    assert.ok(app.find<HTMLButtonElement>('[data-action="export"]').disabled);
+    await app.click('[aria-label="older staves"] .matcher-staff:nth-child(3)');
+    await app.click('[aria-label="Older slot 1, empty"]');
+    await app.click('[aria-label="newer staves"] .matcher-staff:nth-child(4)');
+    await app.click('[aria-label="Newer slot 1, empty"]');
+    await app.click('[aria-label="older staves"] .matcher-staff:nth-child(3)');
+    await app.click('[aria-label="Older slot 2, empty"]');
+    assert.ok(app.find<HTMLButtonElement>('[data-action="export"]').disabled);
+    await app.click('[aria-label="older staves"] .matcher-staff:nth-child(4)');
+    await app.click('[aria-label="Older slot 1, empty"]');
+    await app.click('[data-action="export"]');
+    assert.deepEqual(requests[0], { id: "/new.xml", operation: { kind: "diff", older_id: "/old.xml",
+      pairs: [{ older: { part_id: "dup2", staff: 1 }, newer: { part_id: "dup2", staff: 1 } }] } });
+    await app.click(".matcher footer button");
+    await app.click('[data-action="compare-diff"]');
+    assert.match(app.find(".matcher").textContent!, /1 complete pair/);
+  } finally { await app.close(); }
+});
+
+test("staff pointer gesture moves a staff to a same-side slot", async () => {
+  const app = await mountTestApp((command, args) => {
+    if (command === "open_files") return ["/old.xml", "/new.xml"];
+    if (command === "inspect_file") return score(String(args.path));
+    if (command === "release_document") return;
+    throw new Error(`Unexpected ${command}`);
+  });
+  try {
+    await app.menu("open-score");
+    await app.click('[data-action="compare-diff"]');
+    const source = app.find<HTMLElement>('[aria-label="older staves"] .matcher-staff');
+    const target = app.find<HTMLElement>('[aria-label="Older slot 2, empty"]');
+    source.setPointerCapture = () => {};
+    app.document.elementFromPoint = () => target as unknown as ReturnType<typeof app.document.elementFromPoint>;
+    await act(async () => {
+      source.dispatchEvent(new app.browser.PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 1, clientX: 0 }) as unknown as Event);
+      source.dispatchEvent(new app.browser.PointerEvent("pointermove", { bubbles: true, pointerId: 1, clientX: 20 }) as unknown as Event);
+      source.dispatchEvent(new app.browser.PointerEvent("pointerup", { bubbles: true, pointerId: 1, clientX: 20 }) as unknown as Event);
+    });
+    assert.ok(app.find('[aria-label="Older slot 1, empty"]'));
+    assert.match(app.find('[aria-label="Older slot 2: Violin"]').textContent!, /Violin/);
+    assert.ok(app.find<HTMLButtonElement>('[data-action="export"]').disabled);
+  } finally { await app.close(); }
+});
+
+test("diff requests must come from the staff matcher", () => {
   const arrangement = newArrangement();
   arrangement.kind = "diff";
-  assert.throws(() => operation(arrangement, []), /older MusicXML/);
-  assert.deepEqual(operation(arrangement, [], "older-id"), { kind: "diff", older_id: "older-id" });
+  assert.throws(() => operation(arrangement, []), /staff matching/);
 });
 
 test("inline diff preserves selections through cancellation and failure, replaces either file, and clears after export", async () => {
@@ -54,14 +125,16 @@ test("inline diff preserves selections through cancellation and failure, replace
     assert.ok(released.includes("/scores/broken.xml"));
     assert.ok(released.includes("/scores/wrong.mscz"));
     await app.click('[data-action="export"]');
-    assert.deepEqual(requests.at(-1), { id: "/scores/newer.musicxml", operation: { kind: "diff", older_id: "/scores/older.mxl" } });
+    await app.click('[data-action="export"]');
+    assert.deepEqual(requests.at(-1), { id: "/scores/newer.musicxml", operation: { kind: "diff", older_id: "/scores/older.mxl", pairs: violinPair } });
     assert.match(app.find(".status").textContent!, /Export cancelled/);
     failExport = true;
     await app.click('[data-action="export"]');
     assert.match(app.find('.status[role="alert"]').textContent!, /Export failed/);
-    assert.match(app.find('[data-version="old"]').textContent!, /older.mxl/);
-    assert.match(app.find('[data-version="new"]').textContent!, /newer.musicxml/);
+    assert.match(app.find(".matcher").textContent!, /older.mxl/);
+    assert.match(app.find(".matcher").textContent!, /newer.musicxml/);
     failExport = false;
+    await app.click(".matcher footer button");
     path = "/scores/earlier.xml";
     await app.click('[data-action="open-older"]');
     assert.ok(released.includes("/scores/older.mxl"));
@@ -81,7 +154,8 @@ test("inline diff preserves selections through cancellation and failure, replace
     await app.click('[data-action="swap-diff"]');
     result = { path: "/scores/newer-diff.mxl", warnings: ["Deleted notes: nearest surviving note marked red."] };
     await app.click('[data-action="export"]');
-    assert.deepEqual(requests.at(-1), { id: "/scores/earlier.xml", operation: { kind: "diff", older_id: "/scores/replacement.xml" } });
+    await app.click('[data-action="export"]');
+    assert.deepEqual(requests.at(-1), { id: "/scores/earlier.xml", operation: { kind: "diff", older_id: "/scores/replacement.xml", pairs: violinPair } });
     assert.ok(app.find(".empty"));
     assert.equal(app.document.querySelector(".diff-card"), null);
     assert.match(app.find(".status").textContent!, /newer-diff.mxl.*\nReview warnings:.*\nDeleted notes/);
@@ -165,7 +239,7 @@ test("pair picker confirms inferred order, swaps, retries conversion, and export
     assert.match(app.find('[data-version="old"]').textContent!, /old.xml/);
     assert.match(app.find('[data-version="new"]').textContent!, /new.mscz/);
     assert.match(app.find(".score-heading").textContent!, /current.xml/);
-    assert.equal(app.find('[data-action="compare-diff"]').textContent?.trim(), "Export diff");
+    assert.equal(app.find('[data-action="compare-diff"]').textContent?.trim(), "Continue to matching");
     await app.click('[data-action="swap-diff"]');
     assert.match(app.find('[data-version="old"]').textContent!, /new.mscz/);
     await app.click('[data-action="compare-diff"]');
@@ -173,19 +247,21 @@ test("pair picker confirms inferred order, swaps, retries conversion, and export
     assert.equal(released.length, 0);
     fail = false;
     await app.click('[data-action="compare-diff"]');
-    assert.match(app.find('[role="dialog"]').textContent!, /Export cancelled/);
-    assert.match(app.find(".score-heading").textContent!, /current.xml/);
+    await app.click('[data-action="export"]');
+    assert.match(app.find(".status").textContent!, /Export cancelled/);
+    assert.match(app.find('[aria-label="older staves"]').textContent!, /new.mscz/);
+    assert.match(app.find('[aria-label="newer staves"]').textContent!, /old.xml/);
     assert.equal(app.document.querySelector(".diff-card"), null);
     assert.deepEqual(released, []);
-    assert.deepEqual(exports[0], { id: "/old.xml", operation: { kind: "diff", older_id: "/new.mscz" } });
+    assert.deepEqual(exports[0], { id: "/old.xml", operation: { kind: "diff", older_id: "/new.mscz", pairs: violinPair } });
     assert.deepEqual(prepared, ["/new.mscz", "/new.mscz"]);
     failExport = true;
-    await app.click('[data-action="compare-diff"]');
-    assert.match(app.find('[role="dialog"]').textContent!, /Cannot save diff/);
+    await app.click('[data-action="export"]');
+    assert.match(app.find('[role="alert"]').textContent!, /Cannot save diff/);
     assert.deepEqual(released, []);
     failExport = false;
     result = { path: "/diff.xml", warnings: ["Review changed notes"] };
-    await app.click('[data-action="compare-diff"]');
+    await app.click('[data-action="export"]');
     assert.equal(app.document.querySelector('[data-action="compare-diff"]'), null);
     assert.equal(app.document.querySelector(".diff-card"), null);
     assert.ok(app.find(".empty"));
@@ -215,10 +291,21 @@ test("dropped pairs cancel without replacing the workspace and failed intake rel
     assert.ok(released.includes("/valid.xml"));
     assert.ok(released.includes("/broken.xml"));
     assert.ok(!released.includes("/current.xml"));
+    await app.event("tauri://drag-drop", { paths: ["/old.xml", "/new.xml"], position: { x: 0, y: 0 } });
+    await app.click('[data-action="compare-diff"]');
+    await app.event("tauri://drag-drop", { paths: ["/broken-again.xml"], position: { x: 0, y: 0 } });
+    assert.match(app.find('[role="alert"]').textContent!, /Bad XML/);
+    assert.match(app.find(".matcher").textContent!, /1 complete pair/);
+    assert.ok(!released.includes("/old.xml"));
+    assert.ok(!released.includes("/new.xml"));
+    await app.click('[data-action="back-to-modes"]');
+    assert.match(app.find(".score-heading").textContent!, /current.xml/);
+    assert.ok(released.includes("/old.xml"));
+    assert.ok(released.includes("/new.xml"));
   } finally { await app.close(); }
 });
 
-test("pair picker replaces either slot, keeps selections on invalid picks, and defers MuseScore conversion until export", async () => {
+test("pair picker replaces either slot, keeps selections on invalid picks, and defers MuseScore conversion until matching", async () => {
   let path: string | null = null;
   const released: string[] = [];
   const prepared: string[] = [];
@@ -261,7 +348,9 @@ test("pair picker replaces either slot, keeps selections on invalid picks, and d
     assert.ok(released.includes("/new.xml"));
     await app.click('[data-action="compare-diff"]');
     assert.deepEqual(prepared, ["/replacement-old.mscz"]);
-    assert.deepEqual(exports, [{ id: "/replacement-new.xml", operation: { kind: "diff", older_id: "/replacement-old.mscz" } }]);
+    await app.click('[data-action="export"]');
+    assert.deepEqual(exports, [{ id: "/replacement-new.xml", operation: { kind: "diff", older_id: "/replacement-old.mscz", pairs: violinPair } }]);
+    await app.click(".matcher footer button");
     await app.click('[data-action="cancel-diff"]');
     assert.ok(released.includes("/replacement-old.mscz"));
     assert.ok(released.includes("/replacement-new.xml"));
@@ -288,13 +377,14 @@ for (const entry of ["pair", "inline"] as const) {
         await app.click('[data-action="open-older"]');
       }
       await app.click(`[data-action="${entry === "pair" ? "compare-diff" : "export"}"]`);
+      await app.click('[data-action="export"]');
       assert.ok(finish);
       if (entry === "pair") {
-        assert.ok(app.find<HTMLButtonElement>('[data-action="cancel-diff"]').disabled);
+        assert.ok(app.find<HTMLButtonElement>('.matcher footer button').disabled);
         await act(async () => {
           app.document.activeElement!.dispatchEvent(new app.browser.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
         });
-        assert.ok(app.find('[data-action="compare-diff"]'), "an active diff export cannot dismiss its confirmation");
+        assert.ok(app.find(".matcher"), "an active diff export cannot dismiss its matcher");
         assert.deepEqual(released, []);
       }
       await app.close();
@@ -408,7 +498,8 @@ test("two MuseScore files are prepared for direct export and a cancelled pair is
     await app.menu("open-score");
     await app.click('[data-action="compare-diff"]');
     assert.deepEqual(prepared, pair);
-    assert.match(app.find('[role="dialog"]').textContent!, /Export cancelled/);
+    await app.click('[data-action="export"]');
+    assert.match(app.find(".status").textContent!, /Export cancelled/);
     assert.equal(app.document.querySelector(".diff-card"), null);
     await app.close();
     assert.deepEqual(new Set(released), new Set(pair));

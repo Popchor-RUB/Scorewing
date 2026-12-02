@@ -3,9 +3,9 @@ use practice_tracks::{
     RendererConfig, RendererEnvironment,
 };
 use scorewing_core::{
-    check_output, diff_score, merge_score_with_stems, read_score_bytes, split_plan,
-    split_score_with_options, validate_score, write_score, Part, SplitFallback, SplitOptions,
-    SplitResult, EXTENSIONS, MAX_XML_BYTES,
+    check_output, diff_score_with_staff_pairs, merge_score_with_stems, read_score_bytes,
+    split_plan, split_score_with_options, validate_score, write_score, DiffStaff, DiffStaffPair,
+    Part, SplitFallback, SplitOptions, SplitResult, EXTENSIONS, MAX_XML_BYTES,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -170,7 +170,31 @@ enum Operation {
     },
     Diff {
         older_id: String,
+        pairs: Vec<DiffStaffPairSelection>,
     },
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DiffStaffSelection {
+    part_id: String,
+    staff: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DiffStaffPairSelection {
+    older: DiffStaffSelection,
+    newer: DiffStaffSelection,
+}
+
+impl From<&DiffStaffSelection> for DiffStaff {
+    fn from(selection: &DiffStaffSelection) -> Self {
+        Self {
+            part_id: selection.part_id.clone(),
+            staff: selection.staff,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -579,10 +603,19 @@ fn prepare_diff_export(
     newer_context: &str,
     older: &[u8],
     older_context: &str,
+    pairs: &[DiffStaffPairSelection],
 ) -> Result<SplitResult, String> {
     let newer = read_score_bytes(newer, newer_context).map_err(|error| error.to_string())?;
     let older = read_score_bytes(older, older_context).map_err(|error| error.to_string())?;
-    let result = diff_score(&older, &newer).map_err(|error| error.to_string())?;
+    let pairs: Vec<_> = pairs
+        .iter()
+        .map(|pair| DiffStaffPair {
+            older: (&pair.older).into(),
+            newer: (&pair.newer).into(),
+        })
+        .collect();
+    let result =
+        diff_score_with_staff_pairs(&older, &newer, &pairs).map_err(|error| error.to_string())?;
     validate_score(&result.root).map_err(|error| error.to_string())?;
     Ok(SplitResult {
         root: result.root,
@@ -591,7 +624,7 @@ fn prepare_diff_export(
 }
 
 fn diff_snapshot(state: &Documents, operation: &Operation) -> Result<Option<Session>, String> {
-    let Operation::Diff { older_id } = operation else {
+    let Operation::Diff { older_id, .. } = operation else {
         return Ok(None);
     };
     let session = state
@@ -679,6 +712,9 @@ async fn export_document(
         let filename = export_filename(&input, &operation);
         let diff = older.is_some();
         let transformed = if let Some(older) = older {
+            let Operation::Diff { pairs, .. } = &operation else {
+                unreachable!("only diff operations have an older snapshot");
+            };
             warnings.extend(older.conversion_warnings);
             sources.extend([older.path, PathBuf::from(&older.context)]);
             prepare_diff_export(
@@ -686,6 +722,7 @@ async fn export_document(
                 &context,
                 older.bytes.as_ref().unwrap(),
                 &older.context,
+                pairs,
             )?
         } else {
             prepare_export(&bytes, &context, operation)?
@@ -1101,6 +1138,44 @@ pub fn run() {
 mod tests {
     use super::*;
 
+    fn staff_pairs() -> Vec<DiffStaffPairSelection> {
+        serde_json::from_value(serde_json::json!([{
+            "older": { "part_id": "P1", "staff": 1 },
+            "newer": { "part_id": "P1", "staff": 1 }
+        }]))
+        .unwrap()
+    }
+
+    #[test]
+    fn diff_request_requires_and_forwards_staff_pairs() {
+        assert!(serde_json::from_value::<Operation>(serde_json::json!({
+            "kind": "diff", "older_id": "older"
+        }))
+        .is_err());
+        let operation: Operation = serde_json::from_value(serde_json::json!({
+            "kind": "diff", "older_id": "older", "pairs": [{
+                "older": { "part_id": "P1", "staff": 1 },
+                "newer": { "part_id": "missing", "staff": 1 }
+            }]
+        }))
+        .unwrap();
+        let Operation::Diff { pairs, .. } = operation else {
+            panic!("expected diff operation");
+        };
+        assert!(
+            prepare_diff_export(FALLBACK_SCORE, "new.xml", FALLBACK_SCORE, "old.xml", &pairs)
+                .is_err()
+        );
+        assert!(prepare_diff_export(
+            FALLBACK_SCORE,
+            "new.xml",
+            FALLBACK_SCORE,
+            "old.xml",
+            &staff_pairs()
+        )
+        .is_ok());
+    }
+
     #[test]
     fn export_names_use_original_stems_and_tool_names() {
         let split: Operation = serde_json::from_value(serde_json::json!({
@@ -1112,6 +1187,7 @@ mod tests {
         .unwrap();
         let diff = Operation::Diff {
             older_id: "older".into(),
+            pairs: staff_pairs(),
         };
         for (operation, suffix) in [
             (split, "split.musicxml"),
@@ -1163,6 +1239,7 @@ mod tests {
         let new = inspect(new_path.clone(), &documents).unwrap();
         let operation = Operation::Diff {
             older_id: old.id.clone(),
+            pairs: staff_pairs(),
         };
         let mut state = lock_documents(&documents).unwrap();
         let snapshot = diff_snapshot(&state, &operation).unwrap().unwrap();
@@ -1182,12 +1259,13 @@ mod tests {
             &new.path,
             snapshot.bytes.as_ref().unwrap(),
             &snapshot.context,
+            &staff_pairs(),
         )
         .unwrap();
         let score = scorewing_core::parse_score(transformed.root.clone()).unwrap();
         assert_eq!(
             score.parts[0].measures[0].events[0].notes[0].attributes["color"],
-            "#FF0000"
+            "#B74A08"
         );
         assert_eq!(
             scorewing_core::xml::child_text(
@@ -1217,6 +1295,7 @@ mod tests {
         let mut state = Documents::default();
         let request = Operation::Diff {
             older_id: "older".into(),
+            pairs: staff_pairs(),
         };
         assert!(diff_snapshot(&state, &request).is_err());
         state.sessions.insert(
@@ -1236,7 +1315,14 @@ mod tests {
             .err()
             .unwrap()
             .contains("MusicXML"));
-        assert!(prepare_diff_export(FALLBACK_SCORE, "new.xml", b"broken", "old.xml").is_err());
+        assert!(prepare_diff_export(
+            FALLBACK_SCORE,
+            "new.xml",
+            b"broken",
+            "old.xml",
+            &staff_pairs()
+        )
+        .is_err());
     }
 
     #[cfg(unix)]
@@ -1313,7 +1399,14 @@ mod tests {
             }
         )
         .is_ok());
-        assert!(prepare_diff_export(&bytes, "new.mscx", FALLBACK_SCORE, "old.xml").is_ok());
+        assert!(prepare_diff_export(
+            &bytes,
+            "new.mscx",
+            FALLBACK_SCORE,
+            "old.xml",
+            &staff_pairs()
+        )
+        .is_ok());
         assert!(protect_sources(&state, &path).is_err());
     }
 

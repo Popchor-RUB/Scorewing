@@ -5,7 +5,7 @@ pub mod model;
 pub mod split;
 pub mod xml;
 
-pub use diff::{diff_score, DiffResult};
+pub use diff::{diff_score, diff_score_with_staff_pairs, DiffResult, DiffStaff, DiffStaffPair};
 pub use io::*;
 pub use merge::{merge_score, merge_score_with_stems};
 pub use model::*;

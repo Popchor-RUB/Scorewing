@@ -4,6 +4,7 @@ import { DownloadIcon } from "lucide-react";
 import { SplitWorkspace } from "./split-workspace.tsx";
 import { MergeWorkspace } from "./merge-workspace.tsx";
 import { DiffWorkspace } from "./diff-workspace.tsx";
+import { DiffMatcher, defaultStaffPairs, scoreStaves, type StaffPair } from "./diff-matcher.tsx";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -11,7 +12,7 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import {
   addGroup, chooseArrangementTool, newArrangement, newPractice, operation,
   practiceOptions, orderScorePair,
-  type Arrangement, type Inspection, type PracticeConfig,
+  type Arrangement, type DiffOperation, type Inspection, type PracticeConfig,
   type PracticeEnvironment, type PracticeOptions, type PracticeProgress, type PracticeResult,
   type PracticeConflict, type PracticeOutputChoice,
 } from "./model.ts";
@@ -60,7 +61,10 @@ export function mountApp(container: HTMLElement): () => void {
   let outputConflict: PracticeConflict | null = null;
   let pendingPair: [Inspection, Inspection] | null = null;
   const releasedPairIds = new Set<string>();
+  const preparedScores = new WeakSet<Inspection>();
   let pairError = "";
+  let matching = false;
+  let staffPairs: StaffPair[] | null = null;
   const config: PracticeConfig = { executable: null, soundfont: null };
   const practiceDefaults = readPracticeDefaults();
   let recentScores = readRecentScores();
@@ -132,10 +136,12 @@ export function mountApp(container: HTMLElement): () => void {
   }
 
   async function prepare(score: Inspection): Promise<Inspection> {
-    if (score.format !== "musescore") return score;
+    if (score.format !== "musescore" || preparedScores.has(score)) return score;
     const prepared = await invoke<Inspection>("prepare_musicxml", { id: score.id, executable: config.executable ?? undefined });
     if (prepared.error) throw new Error(prepared.error);
-    return { ...prepared, warnings: [...new Set([...(score.warnings ?? []), ...(prepared.warnings ?? [])])] };
+    const result = { ...prepared, warnings: [...new Set([...(score.warnings ?? []), ...(prepared.warnings ?? [])])] };
+    preparedScores.add(result);
+    return result;
   }
 
   async function inspectPair(paths: string[]) {
@@ -147,7 +153,11 @@ export function mountApp(container: HTMLElement): () => void {
         if (score.error) throw new Error(score.error);
         if (disposed) return;
       }
+      await releasePair();
+      if (disposed) return;
       pendingPair = orderScorePair(candidates[0], candidates[1]);
+      matching = false;
+      staffPairs = null;
       releasedPairIds.clear();
       candidates.length = 0;
       pairError = "";
@@ -169,41 +179,77 @@ export function mountApp(container: HTMLElement): () => void {
     const failed = results.find((result) => result.status === "rejected");
     if (failed?.status === "rejected") throw failed.reason;
     pendingPair = null;
+    matching = false;
+    staffPairs = null;
+    pairError = "";
     releasedPairIds.clear();
   }
 
-  async function cancelPair() {
+  async function cancelPair(returnToTools = false) {
     if (!pendingPair || busy()) return;
     fileBusy = true;
     render();
     try {
       await releasePair();
-      pairError = "";
       message = "";
+      if (returnToTools && current) {
+        current.stage = "selection";
+        focusTarget = current.arrangement.kind;
+      }
     } catch (error) { pairError = `Could not close comparison: ${String(error)}`; }
     finally { fileBusy = false; if (disposed) releaseAfterDispose(); render(); }
   }
 
-  async function exportDiff() {
+  async function startDiffMatching() {
     if (releasedPairIds.size || busy() || disposed) return;
     const pair = pendingPair;
     const session = current;
     const older = pair?.[0] ?? session?.older;
     const newer = pair?.[1] ?? session?.document;
     if (!older || !newer) return;
+    fileBusy = true;
+    pairError = "";
+    render();
+    try {
+      const preparedOlder = await prepare(older);
+      if (pair) pair[0] = preparedOlder;
+      else if (session) session.older = preparedOlder;
+      if (disposed) return;
+      const preparedNewer = await prepare(newer);
+      if (pair) pair[1] = preparedNewer;
+      else if (session) session.document = preparedNewer;
+      if (disposed) return;
+      staffPairs ??= defaultStaffPairs(scoreStaves(preparedOlder), scoreStaves(preparedNewer));
+      matching = true;
+      message = "";
+      messageError = false;
+    } catch (error) {
+      const detail = `Could not prepare scores: ${String(error)}`;
+      if (pair) pairError = detail;
+      else notify(detail, true);
+    } finally { fileBusy = false; if (disposed) releaseAfterDispose(); render(); }
+  }
+
+  async function exportDiff() {
+    if (releasedPairIds.size || busy() || disposed) return;
+    if (!matching) { await startDiffMatching(); return; }
+    const pair = pendingPair;
+    const session = current;
+    const older = pair?.[0] ?? session?.older;
+    const newer = pair?.[1] ?? session?.document;
+    const pairs = (staffPairs ?? []).flatMap(({ older, newer }) => older && newer ? [{
+      older: { part_id: older.part_id, staff: older.staff },
+      newer: { part_id: newer.part_id, staff: newer.staff },
+    }] : []);
+    if (!older || !newer || !pairs.length) return;
     exporting = true;
     pairError = "";
     let exported = "";
     notify("Choose where to save your marked newer version.");
     try {
-      const preparedOlder = await prepare(older);
-      if (disposed) return;
-      const preparedNewer = await prepare(newer);
-      if (disposed) return;
-      if (pair) pendingPair = [preparedOlder, preparedNewer];
-      else if (session) { session.older = preparedOlder; session.document = preparedNewer; }
+      const request: DiffOperation = { kind: "diff", older_id: older.id, pairs };
       const result = await invoke<{ path: string; warnings: string[] } | null>("export_document", {
-        id: preparedNewer.id, operation: { kind: "diff", older_id: preparedOlder.id },
+        id: newer.id, operation: request,
       });
       if (disposed) return;
       if (!result) { notify("Export cancelled."); return; }
@@ -211,6 +257,8 @@ export function mountApp(container: HTMLElement): () => void {
       recentScores = rememberScore(rememberScore(recentScores, older.path), newer.path);
       await releasePair();
       if (current) { await releaseSession(current); current = null; }
+      matching = false;
+      staffPairs = null;
       if (disposed) return;
       completedExport = null;
       window.scrollTo(0, 0);
@@ -228,6 +276,8 @@ export function mountApp(container: HTMLElement): () => void {
       candidate = await invoke<Inspection>("inspect_file", { path });
       if (candidate.error) throw new Error(candidate.error);
       if (disposed) return;
+      await releasePair();
+      if (disposed) return;
       if (current) {
         await releaseSession(current);
         current = null;
@@ -239,6 +289,8 @@ export function mountApp(container: HTMLElement): () => void {
         document: candidate, stage: "selection", arrangement,
         practice: candidate.format === "musescore" ? newPractice(candidate.practice_parts ?? [], practiceDefaults, candidate.practice_sections ?? []) : undefined,
       };
+      matching = false;
+      staffPairs = null;
       completedExport = null;
       recentScores = rememberScore(recentScores, candidate.path);
       candidate = undefined;
@@ -257,7 +309,7 @@ export function mountApp(container: HTMLElement): () => void {
 
   async function openScore(paths?: string[]) {
     if (disposed) return;
-    if (busy() || pendingPair) { notify("Finish the current operation before opening another score.", true); return; }
+    if (busy() || (pendingPair && (!matching || releasedPairIds.size))) { notify("Finish the current operation before opening another score.", true); return; }
     fileBusy = true;
     render();
     try {
@@ -282,6 +334,8 @@ export function mountApp(container: HTMLElement): () => void {
     try {
       await releaseSession(current);
       current = null;
+      matching = false;
+      staffPairs = null;
       message = "";
       completedExport = null;
       messageError = false;
@@ -310,6 +364,7 @@ export function mountApp(container: HTMLElement): () => void {
       else if (version === "old") session!.older = candidate;
       else setDiffNewer(session!, candidate);
       candidate = undefined;
+      staffPairs = null;
       pairError = "";
       message = "";
       messageError = false;
@@ -348,6 +403,7 @@ export function mountApp(container: HTMLElement): () => void {
       current.older = current.document;
       setDiffNewer(current, older);
     }
+    staffPairs = null;
     pairError = "";
     message = ""; messageError = false;
     render();
@@ -363,6 +419,7 @@ export function mountApp(container: HTMLElement): () => void {
       if (kind !== "practice" && kind !== "diff") session.document = await prepare(session.document);
       if (disposed) return;
       chooseArrangementTool(session.arrangement, kind, session.document.parts);
+      if (kind !== "diff") { matching = false; staffPairs = null; }
       session.stage = "configuration";
       focusTarget = "configuration";
       message = ""; messageError = false;
@@ -374,6 +431,7 @@ export function mountApp(container: HTMLElement): () => void {
   function backToModes() {
     if (!current || busy() || disposed) return;
     current.stage = "selection";
+    matching = false;
     focusTarget = current.arrangement.kind;
     render();
   }
@@ -401,7 +459,7 @@ export function mountApp(container: HTMLElement): () => void {
     const session = current;
     try {
       const options = session.arrangement.kind === "practice" && session.practice ? practiceOptions(session.practice, environment?.presets ?? []) : null;
-      const request = options ? null : operation(session.arrangement, session.document.parts, session.older?.id);
+      const request = options ? null : operation(session.arrangement, session.document.parts);
       if (options && (!environment?.executable || !environment.soundfont || environment.error))
         throw new Error(environment?.error ?? "Configure MuseScore 4.7.x and its MS Basic SoundFont before rendering.");
       exporting = true;
@@ -471,8 +529,8 @@ export function mountApp(container: HTMLElement): () => void {
     const session = current;
     const score = session?.document;
     const museScore = score?.format === "musescore";
-    const openEnabled = !busy() && !pendingPair;
-    const closeEnabled = openEnabled && !!session;
+    const openEnabled = !busy() && (!pendingPair || (matching && releasedPairIds.size === 0));
+    const closeEnabled = openEnabled && !pendingPair && !!session;
     const menuState = `${openEnabled}:${closeEnabled}`;
     if (isTauri() && menuState !== fileMenuState) {
       fileMenuState = menuState;
@@ -481,26 +539,33 @@ export function mountApp(container: HTMLElement): () => void {
     }
     const configured = session?.stage === "configuration";
     const tool = modes.find(({ kind }) => kind === session?.arrangement.kind);
+    const older = pendingPair?.[0] ?? session?.older;
+    const newer = pendingPair?.[1] ?? score;
+    const status = matching && pairError ? pairError : message;
+    const hasError = messageError || !!(matching && pairError);
     const count = museScore && (!configured || session.arrangement.kind === "practice") ? (score!.practice_parts?.length ?? score!.parts.length) : (score?.parts.length ?? 0);
     const warnings = [...new Set([...(score?.warnings ?? []), ...(session?.warnings ?? [])])];
     root.render(<RecentSoundsProvider><div className="app-shell">
-      {session && <header className="app-header">
-        {configured ? <div className="tool-heading">
-          <Button variant="ghost" data-action="back-to-modes" disabled={busy()} onClick={backToModes}><span aria-hidden="true">←</span> All tools</Button>
+      {(session || matching) && <header className="app-header">
+        {configured || matching ? <div className="tool-heading">
+          <Button variant="ghost" data-action="back-to-modes" disabled={busy()} onClick={pendingPair ? () => void cancelPair(true) : backToModes}><span aria-hidden="true">←</span> All tools</Button>
           <span className="toolbar-separator" aria-hidden="true" />
           <h2 id="mode-config-heading" tabIndex={-1}
-            ref={(node) => { if (node && focusTarget === "configuration") { focusTarget = null; node.focus(); } }}>{tool!.title}</h2>
+            ref={(node) => { if (node && focusTarget === "configuration") { focusTarget = null; node.focus(); } }}>{matching || tool?.kind === "diff" ? "Compare score versions" : tool?.title}</h2>
         </div> : <h1>Choose a tool</h1>}
         <Button variant="outline" data-action="open" disabled={!openEnabled} onClick={() => void openScore()}><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3 6h6l2 3h10v12H3Z M3 6V3h6l2 3h10v3" /></svg> Open score</Button>
       </header>}
       <UpdateControl checkRequest={updateCheckRequest} canInstall={!session && !pendingPair && !busy() && !checking} onInstall={installUpdate} onDownload={() => { installedUpdate = false; }} />
-      {session && <div className="score-heading">
+      {session && !matching && <div className="score-heading">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true" className="file-icon"><path d="M14 2H5v20h14V7z M14 2v5h5 M8 12h8 M8 16h8" /></svg><strong title={score!.path}>{score!.name}</strong>
         <span className="muted">{count} {count === 1 ? "instrument" : "instruments"}</span>
         <Button variant="ghost" data-action="close" disabled={!closeEnabled} title="Closing this score discards its editing choices." onClick={() => void closeScore()}>Close</Button>
       </div>}
       <main className="workspace"><section className="editor" aria-label="Score arrangement">
-        {!session ? <div className="empty">
+        {matching && older && newer ? <DiffMatcher older={older} newer={newer}
+          pairs={staffPairs ?? []} busy={busy()} closing={releasedPairIds.size > 0} onChange={(pairs) => { staffPairs = pairs; render(); }}
+          onBack={() => { matching = false; pairError = ""; render(); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-action="compare-diff"], [data-action="export"]')?.focus()); }} onExport={() => void exportDiff()} />
+        : !session ? <div className="empty">
           <div className="drop-hint">
             <div className="drop-actions"><DownloadIcon className="drop-icon" aria-hidden="true" /><strong>Drop a score here, or</strong>
               <RecentScoreButton disabled={!openEnabled} reading={fileBusy} onOpen={() => void openScore()} />
@@ -540,8 +605,8 @@ export function mountApp(container: HTMLElement): () => void {
               if (busy()) return;
               config[kind] = value.trim() || null; environment = null; ++environmentRequest; checking = false; render();
             }} onBrowse={(kind) => void browse(kind)} onDetect={() => void refreshEnvironment()} onExport={() => void exportScore()} />
-          : session.arrangement.kind === "diff" ? <DiffWorkspace older={session.older} newer={session.document} busy={busy()} exporting={exporting}
-              onChoose={(version) => void chooseDiffFile(version)} onSwap={swapDiffFiles} onExport={() => void exportScore()} />
+          : session.arrangement.kind === "diff" ? <DiffWorkspace older={session.older} newer={session.document} busy={busy()}
+              onChoose={(version) => void chooseDiffFile(version)} onSwap={swapDiffFiles} onContinue={() => void startDiffMatching()} />
           : session.arrangement.kind === "split" ? <SplitWorkspace parts={score!.parts} state={session.arrangement} busy={busy()} exporting={exporting}
               onChange={(change) => update(({ arrangement }) => change(arrangement))} onExport={() => void exportScore()} />
           : <MergeWorkspace parts={score!.parts} state={session.arrangement} busy={busy()} exporting={exporting}
@@ -555,15 +620,15 @@ export function mountApp(container: HTMLElement): () => void {
         <ul>{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
       </section>}
       <footer className="status-bar">
-        <div className={`status ${messageError ? "text-danger" : "muted"}`} role={messageError ? "alert" : "status"} aria-live="polite">{message}</div>
-        <span className="status-context muted">{session ? "Source files are preserved" : "MusicXML · .mxl · MuseScore .mscz / .mscx"}</span>
+        <div className={`status ${hasError ? "text-danger" : "muted"}`} role={hasError ? "alert" : "status"} aria-live="polite">{status}</div>
+        <span className="status-context muted">{session || matching ? "Source files are preserved" : "MusicXML · .mxl · MuseScore .mscz / .mscx"}</span>
       </footer>
       {outputConflict && <PracticeConflictModal key={outputConflict.token} conflict={outputConflict} onResolve={resolveOutputConflict} />}
       {!outputConflict && (completedExport || (exporting && session?.arrangement.kind === "practice")) && <PracticeExportModal result={completedExport}
         progress={session?.progress} total={session?.practice
           ? session.practice.parts.filter((part) => part.create_track).length * (Number(session.practice.include_whole_song) + session.practice.section_keys.length) : 0}
         cancelling={cancelling} onCancel={() => void cancelExport()} onClose={() => { completedExport = null; render(); }} />}
-      {pendingPair && <DiffPairModal pair={pendingPair} busy={busy()} closing={releasedPairIds.size > 0} error={pairError} status={message} onChoose={(version) => void chooseDiffFile(version)} onSwap={swapDiffFiles} onCancel={() => void cancelPair()} onCompare={() => void exportDiff()} />}
+      {pendingPair && !matching && <DiffPairModal pair={pendingPair} busy={busy()} closing={releasedPairIds.size > 0} error={pairError} status={message} onChoose={(version) => void chooseDiffFile(version)} onSwap={swapDiffFiles} onCancel={() => void cancelPair()} onContinue={() => void startDiffMatching()} />}
       {dropping && <div className="drop-overlay" aria-hidden="true"><div><p>Drop one score to open it or two to compare</p><p className="muted">MusicXML · MuseScore</p></div></div>}
     </div></RecentSoundsProvider>);
   }

@@ -31,27 +31,29 @@ export function DiffFileSelectors({ older, newer, disabled, onChoose, onSwap }: 
   </div>;
 }
 
-export function DiffPairModal({ pair, busy, closing, error, status, onChoose, onSwap, onCancel, onCompare }: {
+export function DiffPairModal({ pair, busy, closing, error, status, onChoose, onSwap, onCancel, onContinue }: {
   pair: [Inspection, Inspection]; busy: boolean; closing: boolean; error: string;
   status: string; onChoose: (version: "old" | "new") => void;
-  onSwap: () => void; onCancel: () => void; onCompare: () => void;
+  onSwap: () => void; onCancel: () => void; onContinue: () => void;
 }) {
   const previous = useRef(document.activeElement === document.body
     ? document.querySelector<HTMLElement>('[data-action="open"]') : document.activeElement);
   useEffect(() => () => {
     requestAnimationFrame(() => {
-      if (previous.current instanceof HTMLElement && previous.current.isConnected) previous.current.focus();
+      if (!document.getElementById("matcher-heading") && previous.current instanceof HTMLElement && previous.current.isConnected) {
+        previous.current.focus();
+      }
     });
   }, []);
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onCancel(); }}>
     <DialogContent className="diff-pair-dialog" finalFocus={false}>
-      <header className="dialog-header"><DialogTitle>Compare score versions</DialogTitle><DialogDescription>Confirm which score is old and which is new. Changes will be marked in the exported newer version.</DialogDescription></header>
+      <header className="dialog-header"><DialogTitle>Compare score versions</DialogTitle><DialogDescription>Step 1 of 2 · Confirm which score is older and which is newer.</DialogDescription></header>
       <div className="dialog-body">
         <DiffFileSelectors older={pair[0]} newer={pair[1]} disabled={busy || closing} onChoose={onChoose} onSwap={onSwap} />
         {error && <p role="alert" className="mt-4 text-danger">{error}</p>}
         {!error && status && <p role="status" className="mt-4 whitespace-pre-line">{status}</p>}
       </div>
-      <footer className="dialog-footer"><Button variant="outline" data-action="cancel-diff" disabled={busy} onClick={onCancel}>Cancel</Button><Button data-action="compare-diff" disabled={busy || closing} onClick={onCompare}>{busy ? "Exporting…" : "Export diff"}</Button></footer>
+      <footer className="dialog-footer"><Button variant="outline" data-action="cancel-diff" disabled={busy} onClick={onCancel}>Cancel</Button><Button data-action="compare-diff" disabled={busy || closing} onClick={onContinue}>Continue to matching</Button></footer>
     </DialogContent>
   </Dialog>;
 }

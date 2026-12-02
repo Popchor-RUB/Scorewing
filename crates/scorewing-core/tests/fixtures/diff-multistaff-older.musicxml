@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list>
+    <score-part id="Choir">
+      <part-name>Choir</part-name>
+    </score-part>
+  </part-list>
+  <part id="Choir">
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <staves>3</staves>
+        <clef number="1"><sign>G</sign><line>2</line></clef>
+        <clef number="2"><sign>G</sign><line>2</line></clef>
+        <clef number="3"><sign>F</sign><line>4</line></clef>
+      </attributes>
+      <!-- Staff 1: a single vocal line, with an unassigned direction. -->
+      <direction>
+        <direction-type><dynamics id="upper-dynamic"><p/></dynamics></direction-type>
+      </direction>
+      <note id="upper-word">
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff>
+        <notations><slur id="upper-slur-start" type="start" number="1"/></notations>
+        <lyric id="upper-lyric"><syllabic>single</syllabic><text>night</text></lyric>
+      </note>
+      <note id="upper-slur-end-note">
+        <pitch><step>D</step><octave>4</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff>
+        <notations><slur id="upper-slur-end" type="stop" number="1"/></notations>
+      </note>
+      <note id="upper-pitch">
+        <pitch><step>E</step><octave>4</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff>
+      </note>
+      <note id="upper-tie-start-note">
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>1</duration><voice>1</voice><type>quarter</type><staff>1</staff>
+      </note>
+      <backup><duration>4</duration></backup>
+      <!-- Staff 2: two simultaneous lines, independently voiced. -->
+      <direction>
+        <direction-type><dynamics id="middle-dynamic"><mf/></dynamics></direction-type>
+        <staff>2</staff>
+      </direction>
+      <note id="middle-lead-one">
+        <pitch><step>E</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>2</voice><type>half</type><staff>2</staff>
+        <lyric id="middle-lyric"><syllabic>single</syllabic><text>stay</text></lyric>
+      </note>
+      <note id="middle-lead-two">
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>2</voice><type>half</type><staff>2</staff>
+      </note>
+      <backup><duration>4</duration></backup>
+      <note id="middle-harmony-one">
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>3</voice><type>half</type><staff>2</staff>
+      </note>
+      <note id="middle-harmony-two">
+        <pitch><step>D</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>3</voice><type>half</type><staff>2</staff>
+      </note>
+      <backup><duration>4</duration></backup>
+      <!-- Staff 3: a single bass line, left unmatched in one test. -->
+      <direction>
+        <direction-type><dynamics id="bass-dynamic"><mf/></dynamics></direction-type>
+        <staff>3</staff>
+      </direction>
+      <note id="bass-pitch">
+        <pitch><step>C</step><octave>3</octave></pitch>
+        <duration>2</duration><voice>6</voice><type>half</type><staff>3</staff>
+      </note>
+      <note id="bass-existing-color" color="#245A82">
+        <pitch><step>G</step><octave>3</octave></pitch>
+        <duration>2</duration><voice>6</voice><type>half</type><staff>3</staff>
+      </note>
+    </measure>
+    <measure number="2">
+      <note id="upper-tie-end-note">
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>4</duration><voice>1</voice><type>whole</type><staff>1</staff>
+      </note>
+      <backup><duration>4</duration></backup>
+      <note id="middle-lead-three">
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>4</duration><voice>2</voice><type>whole</type><staff>2</staff>
+      </note>
+      <backup><duration>4</duration></backup>
+      <note id="middle-removed-slur-start">
+        <pitch><step>F</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>3</voice><type>half</type><staff>2</staff>
+        <notations><slur type="start" number="1"/></notations>
+      </note>
+      <note id="middle-removed-slur-end">
+        <pitch><step>A</step><octave>4</octave></pitch>
+        <duration>2</duration><voice>3</voice><type>half</type><staff>2</staff>
+        <notations><slur type="stop" number="1"/></notations>
+      </note>
+      <backup><duration>4</duration></backup>
+      <note id="bass-rest">
+        <rest/><duration>4</duration><voice>6</voice><type>whole</type><staff>3</staff>
+      </note>
+    </measure>
+  </part>
+</score-partwise>

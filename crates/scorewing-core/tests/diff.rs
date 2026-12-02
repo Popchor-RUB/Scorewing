@@ -1,7 +1,10 @@
+use std::collections::BTreeMap;
+
 use scorewing_core::{
-    diff_score, read_score, read_score_bytes, validate_score, write_score,
+    diff_score, diff_score_with_staff_pairs, read_score, read_score_bytes, validate_score,
+    write_score,
     xml::{child, children, text, visit, visit_mut},
-    DiffResult, Element, Score,
+    DiffResult, DiffStaff, DiffStaffPair, Element, Score,
 };
 
 fn note(step: &str, duration: u32, voice: &str, extra: &str) -> String {
@@ -38,6 +41,214 @@ fn unsupported_parts_are_not_silently_ignored_by_diff() {
     }
 }
 
+#[test]
+fn explicit_staff_pair_isolated_and_voice_color_wins_over_rhythm() {
+    let make = |upper: &str, lower: &str| {
+        measures(&format!(
+        "<measure number=\"1\"><attributes><divisions>1</divisions><staves>2</staves></attributes>{upper}<backup><duration>2</duration></backup>{lower}</measure>"
+    ))
+    };
+    let staff_note = |step, duration, voice, staff, lyric| {
+        note(
+            step,
+            duration,
+            voice,
+            &format!("<staff>{staff}</staff>{lyric}"),
+        )
+    };
+    let old = make(
+        &staff_note("C", 2, "1", 1, "<lyric><text>old</text></lyric>"),
+        &staff_note("E", 2, "2", 2, ""),
+    );
+    let new = make(
+        &staff_note("C", 1, "3", 1, "<lyric><text>new</text></lyric>"),
+        &staff_note("G", 2, "2", 2, ""),
+    );
+    let staff = DiffStaff {
+        part_id: "P1".into(),
+        staff: 1,
+    };
+    let pair = DiffStaffPair {
+        older: staff.clone(),
+        newer: staff,
+    };
+    let result = diff_score_with_staff_pairs(&old, &new, std::slice::from_ref(&pair)).unwrap();
+    let mut notes = Vec::new();
+    let mut lyrics = Vec::new();
+    visit(&result.root, &mut |node| {
+        if node.name == "note" {
+            notes.push(node.attributes.get("color").cloned());
+        }
+        if node.name == "lyric" {
+            lyrics.push(node.attributes.get("color").cloned());
+        }
+    });
+    assert_eq!(notes, [Some("#7843C3".into()), None]);
+    assert_eq!(lyrics, [Some("#B74A08".into())]);
+    assert!(diff_score_with_staff_pairs(&old, &new, &[]).is_err());
+    assert!(diff_score_with_staff_pairs(&old, &new, &[pair.clone(), pair]).is_err());
+}
+
+#[test]
+fn repeated_pitches_exchanging_voices_are_purple() {
+    let scores = |first, second| {
+        score(&format!(
+            "{}{}",
+            note("C", 1, first, ""),
+            note("C", 1, second, "")
+        ))
+    };
+    let result = compare(&scores("1", "2"), &scores("2", "1"));
+    let mut colors = Vec::new();
+    visit(&result.root, &mut |node| {
+        if node.name == "note" {
+            colors.push(node.attributes.get("color").cloned());
+        }
+    });
+    assert_eq!(colors, [Some("#7843C3".into()), Some("#7843C3".into())]);
+    assert!(result.warnings.is_empty());
+}
+
+#[test]
+fn selected_second_staff_respects_transposition_and_dynamic_staff_assignment() {
+    let make = |transpose: &str, upper: &str, lower: &str| {
+        measures(&format!(
+        "<measure number=\"1\"><attributes><divisions>1</divisions><staves>2</staves>{transpose}</attributes>{upper}<backup><duration>1</duration></backup>{lower}</measure>"
+    ))
+    };
+    let staff_note = |step, staff| note(step, 1, "1", &format!("<staff>{staff}</staff>"));
+    let direction = |dynamic: &str, staff: &str| {
+        format!("<direction><direction-type><dynamics><{dynamic}/></dynamics></direction-type>{staff}</direction>")
+    };
+    let old = make(
+        "<transpose number=\"2\"><chromatic>2</chromatic></transpose>",
+        &(direction("p", "") + &staff_note("C", "1")),
+        &(direction("f", "<staff>2</staff>") + &staff_note("C", " 2 ")),
+    );
+    let new = make(
+        "",
+        &(direction("mf", "") + &staff_note("G", "1")),
+        &(direction("ff", "<staff>2</staff>") + &staff_note("D", "2")),
+    );
+    let pair = DiffStaffPair {
+        older: DiffStaff {
+            part_id: "P1".into(),
+            staff: 2,
+        },
+        newer: DiffStaff {
+            part_id: "P1".into(),
+            staff: 2,
+        },
+    };
+    let result = diff_score_with_staff_pairs(&old, &new, &[pair]).unwrap();
+    validate_score(&result.root).unwrap();
+    assert_eq!(note_colors(&result.root), [false, false]);
+    let mut dynamics = Vec::new();
+    visit(&result.root, &mut |node| {
+        if node.name == "dynamics" {
+            dynamics.push(node.attributes.get("color").cloned());
+        }
+    });
+    assert_eq!(dynamics, [None, Some("#B74A08".into())]);
+    assert!(result.warnings.is_empty());
+}
+
+#[test]
+fn multistaff_fixture_colors_only_the_expected_music_on_paired_staves() {
+    let older = read_score_bytes(
+        include_bytes!("fixtures/diff-multistaff-older.musicxml"),
+        "diff-multistaff-older.musicxml",
+    )
+    .unwrap();
+    let newer = read_score_bytes(
+        include_bytes!("fixtures/diff-multistaff-newer.musicxml"),
+        "diff-multistaff-newer.musicxml",
+    )
+    .unwrap();
+    validate_score(&older.root).unwrap();
+    validate_score(&newer.root).unwrap();
+
+    const ORANGE: &str = "#B74A08";
+    const PURPLE: &str = "#7843C3";
+    let upper = [
+        ("upper-dynamic", ORANGE),
+        ("upper-lyric", ORANGE),
+        ("upper-pitch", ORANGE),
+        ("upper-tie-start-note", ORANGE),
+        ("upper-tie-start", ORANGE),
+        ("upper-tie-end-note", ORANGE),
+        ("upper-tie-end", ORANGE),
+    ];
+    let middle = [
+        ("middle-dynamic", ORANGE),
+        ("middle-lyric", ORANGE),
+        ("middle-slur-start", ORANGE),
+        ("middle-slur-end", ORANGE),
+        ("middle-removed-slur-start", ORANGE),
+        ("middle-removed-slur-end", ORANGE),
+        ("middle-lead-one", PURPLE),
+        ("middle-lead-two", PURPLE),
+        ("middle-lead-three", PURPLE),
+    ];
+    let bass = [("bass-dynamic", ORANGE), ("bass-pitch", ORANGE)];
+    let marks_by_staff = [
+        (1, upper.as_slice()),
+        (2, middle.as_slice()),
+        (3, bass.as_slice()),
+    ];
+
+    for staves in [[2].as_slice(), &[1, 3], &[3, 1, 2]] {
+        let pairs = staves
+            .iter()
+            .map(|&staff| {
+                let entry = DiffStaff {
+                    part_id: "Choir".into(),
+                    staff,
+                };
+                DiffStaffPair {
+                    older: entry.clone(),
+                    newer: entry,
+                }
+            })
+            .collect::<Vec<_>>();
+        let result = diff_score_with_staff_pairs(&older, &newer, &pairs).unwrap();
+        validate_score(&result.root).unwrap();
+
+        let mut expected = BTreeMap::from([("bass-existing-color".into(), "#245A82".into())]);
+        expected.extend(
+            marks_by_staff
+                .iter()
+                .filter(|(staff, _)| staves.contains(staff))
+                .flat_map(|(_, marks)| marks.iter())
+                .map(|&(id, color)| (id.to_owned(), color.to_owned())),
+        );
+        let mut actual = BTreeMap::new();
+        visit(&result.root, &mut |node| {
+            if let Some(color) = node.attributes.get("color") {
+                let id = node.attributes.get("id").unwrap_or_else(|| {
+                    panic!("Unexpected color {color} on {:?} without an ID", node.name)
+                });
+                actual.insert(id.clone(), color.clone());
+            }
+        });
+        assert_eq!(actual, expected, "Colors on paired staves {staves:?}");
+
+        let mut restored = result.root;
+        visit_mut(&mut restored, &mut |node| {
+            if node.attributes.get("id").map(String::as_str) != Some("bass-existing-color") {
+                node.attributes.remove("color");
+            }
+        });
+        assert!(restored == newer.root, "Only color attributes may change");
+        if staves.contains(&2) {
+            assert_eq!(result.warnings.len(), 1);
+            assert!(result.warnings[0].starts_with("Choir (staff 2): Removed/changed slur"));
+        } else {
+            assert!(result.warnings.is_empty());
+        }
+    }
+}
+
 fn compare(old: &Score, new: &Score) -> DiffResult {
     let result = diff_score(old, new).unwrap();
     validate_score(&result.root).unwrap();
@@ -59,7 +270,11 @@ fn colored(root: &Element, name: &str) -> usize {
     let mut count = 0;
     visit(root, &mut |node| {
         count += usize::from(
-            node.name == name && node.attributes.get("color").is_some_and(|c| c == "#FF0000"),
+            node.name == name
+                && node
+                    .attributes
+                    .get("color")
+                    .is_some_and(|c| c == "#B74A08" || c == "#7843C3"),
         );
     });
     count
@@ -69,7 +284,11 @@ fn note_colors(root: &Element) -> Vec<bool> {
     let mut colors = Vec::new();
     visit(root, &mut |node| {
         if node.name == "note" {
-            colors.push(node.attributes.get("color").is_some_and(|c| c == "#FF0000"));
+            colors.push(
+                node.attributes
+                    .get("color")
+                    .is_some_and(|c| c == "#B74A08" || c == "#7843C3"),
+            );
         }
     });
     colors
@@ -208,26 +427,26 @@ fn added_and_removed_ties_or_slurs_mark_both_endpoints() {
 }
 
 #[test]
-fn changed_slur_endpoint_and_inserted_note_preserve_connection_matching() {
+fn changed_cross_voice_slur_endpoint_and_inserted_note_preserve_connection_matching() {
     let old = score(&format!(
         "{}{}{}",
         note("C", 1, "1", &connection("slur", "1", "start")),
-        note("D", 1, "1", &connection("slur", "1", "stop")),
-        note("E", 1, "1", "")
+        note("D", 1, "2", &connection("slur", "1", "stop")),
+        note("E", 1, "2", "")
     ));
     let new = score(&format!(
         "{}{}{}",
         note("C", 1, "1", &connection("slur", "9", "start")),
-        note("D", 1, "1", ""),
-        note("E", 1, "1", &connection("slur", "9", "stop"))
+        note("D", 1, "2", ""),
+        note("E", 1, "2", &connection("slur", "9", "stop"))
     ));
     assert_eq!(note_colors(&compare(&old, &new).root), [true, true, true]);
     let inserted = score(&format!(
         "{}{}{}{}",
         note("C", 1, "1", &connection("slur", "9", "start")),
         note("F", 1, "1", ""),
-        note("D", 1, "1", &connection("slur", "9", "stop")),
-        note("E", 1, "1", "")
+        note("D", 1, "2", &connection("slur", "9", "stop")),
+        note("E", 1, "2", "")
     ));
     let result = compare(&old, &inserted);
     assert_eq!(note_colors(&result.root), [false, true, false, false]);

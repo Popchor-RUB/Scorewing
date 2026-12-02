@@ -12,6 +12,18 @@ pub struct DiffResult {
     pub warnings: Vec<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct DiffStaff {
+    pub part_id: String,
+    pub staff: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiffStaffPair {
+    pub older: DiffStaff,
+    pub newer: DiffStaff,
+}
+
 type Path = Vec<usize>;
 type Moment = (usize, Fraction);
 
@@ -58,6 +70,12 @@ struct Music {
 
 fn number(node: &Element, name: &str, default: &str) -> Result<Fraction> {
     parse_fraction(&child_text(node, name).unwrap_or_else(|| default.into()))
+}
+
+fn assigned_staff(node: &Element) -> usize {
+    child_text(node, "staff")
+        .and_then(|value| value.trim().parse().ok())
+        .unwrap_or(1)
 }
 
 fn pitch(note: &Element, transpose: &Fraction) -> Result<String> {
@@ -171,7 +189,7 @@ fn collect_symbols(
     Ok(())
 }
 
-fn music(part: &Part) -> Result<Music> {
+fn music(part: &Part, staff: usize) -> Result<Music> {
     let mut result = Music {
         notes: Vec::new(),
         symbols: Vec::new(),
@@ -179,6 +197,7 @@ fn music(part: &Part) -> Result<Music> {
     };
     let mut divisions = frac(1);
     let mut transpose = frac(0);
+    let mut staff_transposes = HashMap::new();
     for (measure_index, (mi, measure)) in part
         .source
         .children
@@ -205,9 +224,17 @@ fn music(part: &Part) -> Result<Music> {
                     if child(node, "divisions").is_some() {
                         divisions = number(node, "divisions", "1")?;
                     }
-                    if let Some(t) = child(node, "transpose") {
-                        transpose = number(t, "chromatic", "0")?
+                    for t in elements(node).filter(|e| e.name == "transpose") {
+                        let value = number(t, "chromatic", "0")?
                             + number(t, "octave-change", "0")? * frac(12);
+                        if let Some(number) = t.attributes.get("number") {
+                            if let Ok(number) = number.trim().parse::<usize>() {
+                                staff_transposes.insert(number, value);
+                            }
+                        } else {
+                            transpose = value;
+                            staff_transposes.clear();
+                        }
                     }
                 }
                 "backup" => cursor -= number(node, "duration", "0")? / &divisions,
@@ -226,6 +253,9 @@ fn music(part: &Part) -> Result<Music> {
                         cursor += &duration;
                         previous.clone()
                     };
+                    if assigned_staff(node) != staff {
+                        continue;
+                    }
                     let voice = child_text(node, "voice").unwrap_or_else(|| "1".into());
                     let moment = (measure_index, start);
                     let mut lyrics: Vec<_> = node
@@ -260,7 +290,7 @@ fn music(part: &Part) -> Result<Music> {
                     };
                     result.notes.push(Note {
                         key: NoteKey {
-                            pitch: pitch(node, &transpose)?,
+                            pitch: pitch(node, staff_transposes.get(&staff).unwrap_or(&transpose))?,
                             duration,
                             voice,
                             grace,
@@ -272,6 +302,9 @@ fn music(part: &Part) -> Result<Music> {
                     });
                 }
                 _ => {
+                    if assigned_staff(node) != staff {
+                        continue;
+                    }
                     let position = &cursor + number(node, "offset", "0")? / &divisions;
                     collect_symbols(
                         node,
@@ -424,19 +457,38 @@ fn compare_items(
             }
             if old_len > new_len {
                 mark_note(fallback, marked);
-                warnings.push("Deleted lyrics: the surviving note is marked red.".into());
+                warnings.push("Deleted lyrics: the surviving note is marked.".into());
             }
         }
     }
 }
 
-fn pair_notes(
+fn align_notes(
     old: &Music,
     new: &Music,
     mapping: &mut [Option<usize>],
     marked: &mut BTreeSet<Path>,
     warnings: &mut Vec<String>,
 ) {
+    // At unchanged, unambiguous pitch positions, match by position first. A
+    // repeated pitch changing voices must not match a later note's old voice.
+    let same_positions = old.notes.len() == new.notes.len()
+        && old.notes.iter().zip(&new.notes).all(|(a, b)| {
+            a.moment == b.moment && a.key.pitch == b.key.pitch && a.key.grace == b.key.grace
+        });
+    let simultaneous_unisons = new.notes.windows(2).any(|notes| {
+        notes[0].moment == notes[1].moment && notes[0].key.pitch == notes[1].key.pitch
+    });
+    if same_positions && !simultaneous_unisons {
+        for (i, (a, b)) in old.notes.iter().zip(&new.notes).enumerate() {
+            mapping[i] = Some(i);
+            if a.key != b.key {
+                mark_note(b, marked);
+            }
+        }
+        return;
+    }
+
     let a: Vec<_> = old.notes.iter().map(|n| &n.key).collect();
     let b: Vec<_> = new.notes.iter().map(|n| &n.key).collect();
     for op in capture_diff_slices(Algorithm::Myers, &a, &b) {
@@ -481,7 +533,7 @@ fn pair_notes(
                         "Deleted {} note(s)/rest(s): {}.",
                         xl - yl,
                         if visible {
-                            "the nearest surviving music is marked red"
+                            "the nearest surviving music is marked"
                         } else {
                             "no surviving music can be marked"
                         }
@@ -495,11 +547,30 @@ fn pair_notes(
             }
         }
     }
+}
+
+fn pair_notes(
+    old: &Music,
+    new: &Music,
+    mapping: &mut [Option<usize>],
+    marked: &mut BTreeSet<Path>,
+    voice_marks: &mut BTreeSet<Path>,
+    warnings: &mut Vec<String>,
+) {
+    align_notes(old, new, mapping, marked, warnings);
     for (oi, ni) in mapping
         .iter()
         .enumerate()
         .filter_map(|(i, n)| n.map(|n| (i, n)))
     {
+        let old_key = &old.notes[oi].key;
+        let new_key = &new.notes[ni].key;
+        if old_key.pitch == new_key.pitch
+            && old_key.pitch != "rest"
+            && old_key.voice != new_key.voice
+        {
+            voice_marks.insert(new.notes[ni].path.clone());
+        }
         compare_items(
             &old.notes[oi].lyrics,
             &new.notes[ni].lyrics,
@@ -616,7 +687,7 @@ fn compare_symbols(
                 warnings.push(format!(
                     "Deleted dynamics/chord symbol: {}.",
                     if visible {
-                        "the nearest surviving music is marked red"
+                        "the nearest surviving music is marked"
                     } else {
                         "no surviving music can be marked"
                     }
@@ -691,7 +762,7 @@ fn compare_relations(
                 "Removed/changed {}: {}.",
                 relation.kind,
                 if visible {
-                    "surviving endpoint or nearby notes are marked red"
+                    "surviving endpoint or nearby notes are marked"
                 } else {
                     "no surviving music can be marked"
                 }
@@ -748,17 +819,17 @@ fn part_matches(old: &[Part], new: &[Part]) -> Result<Vec<Option<usize>>> {
     Ok(matches)
 }
 
-fn apply_marks(root: &mut Element, marks: &BTreeSet<Path>) {
+fn apply_marks(root: &mut Element, marks: &BTreeSet<Path>, color: &str) {
     for path in marks {
         let mut node = &mut *root;
         for &index in path {
             node = node.children[index].as_mut_element().unwrap();
         }
-        node.attributes.insert("color".into(), "#FF0000".into());
+        node.attributes.insert("color".into(), color.into());
     }
 }
 
-/// Return the newer score with musical changes colored red. Inputs are never modified.
+/// Return the newer score with musical changes colored orange or purple. Inputs are never modified.
 pub fn diff_score(older: &Score, newer: &Score) -> Result<DiffResult> {
     if older
         .parts
@@ -771,9 +842,18 @@ pub fn diff_score(older: &Score, newer: &Score) -> Result<DiffResult> {
         ));
     }
     let matches = part_matches(&older.parts, &newer.parts)?;
-    let old: Vec<_> = older.parts.iter().map(music).collect::<Result<_>>()?;
-    let new: Vec<_> = newer.parts.iter().map(music).collect::<Result<_>>()?;
+    let old: Vec<_> = older
+        .parts
+        .iter()
+        .map(|p| music(p, 1))
+        .collect::<Result<_>>()?;
+    let new: Vec<_> = newer
+        .parts
+        .iter()
+        .map(|p| music(p, 1))
+        .collect::<Result<_>>()?;
     let mut marks = vec![BTreeSet::new(); new.len()];
+    let mut voice_marks = vec![BTreeSet::new(); new.len()];
     let mut warnings = Vec::new();
     for (ni, oi) in matches.iter().enumerate() {
         let before = warnings.len();
@@ -784,6 +864,7 @@ pub fn diff_score(older: &Score, newer: &Score) -> Result<DiffResult> {
                 &new[ni],
                 &mut mapping,
                 &mut marks[ni],
+                &mut voice_marks[ni],
                 &mut warnings,
             );
             compare_symbols(&old[oi], &new[ni], &mapping, &mut marks[ni], &mut warnings);
@@ -841,7 +922,7 @@ pub fn diff_score(older: &Score, newer: &Score) -> Result<DiffResult> {
             "Deleted instrument {:?}: {}.",
             part.name(),
             if visible {
-                "the nearest surviving part's opening music is marked red"
+                "the nearest surviving part's opening music is marked"
             } else {
                 "no surviving music can be marked"
             }
@@ -855,7 +936,85 @@ pub fn diff_score(older: &Score, newer: &Score) -> Result<DiffResult> {
         .filter(|e| e.name == "part")
         .enumerate()
     {
-        apply_marks(part, &marks[i]);
+        apply_marks(part, &marks[i], "#B74A08");
+        apply_marks(part, &voice_marks[i], "#7843C3");
+    }
+    Ok(DiffResult { root, warnings })
+}
+
+/// Compare explicitly paired, one-based MusicXML staves, leaving all others untouched.
+pub fn diff_score_with_staff_pairs(
+    older: &Score,
+    newer: &Score,
+    pairs: &[DiffStaffPair],
+) -> Result<DiffResult> {
+    if pairs.is_empty() {
+        return Err(ScoreError::new("Diff requires at least one staff pair"));
+    }
+    let mut used_old = HashSet::new();
+    let mut used_new = HashSet::new();
+    let mut marks = vec![BTreeSet::new(); newer.parts.len()];
+    let mut voice_marks = vec![BTreeSet::new(); newer.parts.len()];
+    let mut warnings = Vec::new();
+    for pair in pairs {
+        if !used_old.insert(&pair.older) || !used_new.insert(&pair.newer) {
+            return Err(ScoreError::new("Diff staff pairs must be one-to-one"));
+        }
+        let find = |score: &Score, staff: &DiffStaff| -> Result<usize> {
+            let index = score
+                .parts
+                .iter()
+                .position(|p| p.id() == staff.part_id)
+                .ok_or_else(|| ScoreError::new(format!("Unknown diff part {:?}", staff.part_id)))?;
+            if staff.staff == 0 || staff.staff > score.parts[index].staff_count() {
+                return Err(ScoreError::new(format!(
+                    "Invalid staff {} for part {:?}",
+                    staff.staff, staff.part_id
+                )));
+            }
+            Ok(index)
+        };
+        let oi = find(older, &pair.older)?;
+        let ni = find(newer, &pair.newer)?;
+        let old = music(&older.parts[oi], pair.older.staff)?;
+        let new = music(&newer.parts[ni], pair.newer.staff)?;
+        let mut mapping = vec![None; old.notes.len()];
+        let before = warnings.len();
+        pair_notes(
+            &old,
+            &new,
+            &mut mapping,
+            &mut marks[ni],
+            &mut voice_marks[ni],
+            &mut warnings,
+        );
+        compare_symbols(&old, &new, &mapping, &mut marks[ni], &mut warnings);
+        compare_relations(
+            &old,
+            &new,
+            &mapping,
+            &newer.parts[ni].source,
+            &mut marks[ni],
+            &mut warnings,
+        );
+        for warning in &mut warnings[before..] {
+            *warning = format!(
+                "{} (staff {}): {warning}",
+                newer.parts[ni].name(),
+                pair.newer.staff
+            );
+        }
+    }
+    let mut root = newer.root.clone();
+    for (i, part) in root
+        .children
+        .iter_mut()
+        .filter_map(|n| n.as_mut_element())
+        .filter(|e| e.name == "part")
+        .enumerate()
+    {
+        apply_marks(part, &marks[i], "#B74A08");
+        apply_marks(part, &voice_marks[i], "#7843C3");
     }
     Ok(DiffResult { root, warnings })
 }

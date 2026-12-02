@@ -1,6 +1,6 @@
 # ScoreWing design
 
-[scorewing.figcraft](scorewing.figcraft) is the single editable source of truth for the desktop UI. It contains all 51 screen/state frames on six pages, including foundations, dark and compact variants, MuseScore import, export destinations, and the update window. The update-window layers and embedded application icon were merged into the main document using the Figcraft MCP.
+[scorewing.figcraft](scorewing.figcraft) is the single editable source of truth for the desktop UI. It contains all 57 screen/state frames on six pages, including foundations, dark and compact variants, MuseScore import, export destinations, and the update window. The update-window layers and embedded application icon were merged into the main document using the Figcraft MCP.
 
 Open [the gallery](index.html) to browse every frame, or select an individual PNG below. `screens/` contains exports from the consolidated document: desktop frames at 1× and update-window frames at 2×. Frame numbers are unique across the document and prefix export filenames.
 
@@ -18,6 +18,15 @@ The November 6 [default shadcn fields](notes/shadcn-fields.md) updates frames 03
 This consolidation preserves the existing screen layouts and behavioral requirements. Frames 17–19 describe the later MuseScore defaults and export warnings; frames 20–23 describe the later export naming and destination behavior. Use those feature notes for those behaviors when reading the original desktop handoff. Illustrated score names, paths, counts, and version numbers are sample data.
 
 The November 7 updater revision is **approved and implemented**. Frames 24–27 add a shadcn split button; frames 34–35 use default shadcn Progress (4 px muted track and primary indicator). Progress frames 34–35 and 48–49 place the release-notes link above “Downloading” and omit the percentage text. These four download frames also show a red destructive Cancel (stop and discard the partial update) and an outline Hide (continue in background) button. New light/dark frames 46–51 show the arrow menu, a manually reopened background download, and the saved update waiting for next start. Selecting **Install on next start** closes the window immediately and downloads without interrupting current work. The package and its signature must be saved together and verified again immediately before startup installation. See [update-window notes](notes/update-window.md) for safety and failure behavior. The frontend and native updater now implement this revision.
+
+### Compare score versions — staff matching
+
+The staff-matching revision in frames 06 and 52–57 is approved and implemented.
+
+- **Choose versions.** Both the Compare workspace and the two-file drop dialog continue to the same matching screen. Back preserves edits for the same selections; replacing either file or swapping versions rebuilds the default pairs.
+- **Match staves.** All staves stay in their respective side panels in score order. Multi-staff instruments use labels such as “Piano · Staff 1.” Exact labels that occur once on each side match automatically, ignoring surrounding whitespace. Repeated labels stay unpaired and show their position in score order for disambiguation.
+- **Edit pairs.** Drag a staff into an empty or occupied center slot on its own side, or select a staff and activate the target slot with the keyboard. Each staff can be assigned once; moving it frees the previous slot and leaves the other staff in place. The remove button clears the row. The three panes retain their order at the minimum window size and allow scrolling for longer lists.
+- **Export.** Enable export when there is at least one complete pair. Keep the full newer score and leave unmatched staves unmarked. Use orange for pitch, lyrics, dynamics, and other musical changes; use purple on a note whose pitch stays the same and whose voice label changes, even when it also changes rhythm. Separately marked objects such as lyrics and dynamics stay orange. In multi-staff instruments, dynamics follow their explicit staff number or staff 1 by default. The core automatic comparison API retains its matching rules and shares the new colors. ScoreWing’s CLI has no comparison command.
 
 ## Behavioral notes and history
 
@@ -41,7 +50,7 @@ These notes preserve decisions and historical verification evidence; the editabl
 | 03 · Split instruments | 01 · Desktop workspaces | `99` | [03-split.png](screens/03-split.png) | 1× | Visibility groups; default shadcn fields · implemented |
 | 04 · Merge instruments | 01 · Desktop workspaces | `184` | [04-merge.png](screens/04-merge.png) | 1× | Visibility groups; single-line entries; inline statuses; fixed merge footer; default shadcn fields · implemented |
 | 05 · Practice Tracks | 01 · Desktop workspaces | `279` | [05-practice.png](screens/05-practice.png) | 1× | Visibility groups; explicit role rows; editable sound inputs; default shadcn fields · implemented |
-| 06 · Diff versions | 01 · Desktop workspaces | `423` | [06-diff.png](screens/06-diff.png) | 1× | — |
+| 06 · Choose score versions | 01 · Desktop workspaces | `423` | [06-diff.png](screens/06-diff.png) | 1× | Step 1: choose versions and continue to matching · approved |
 | 07 · Practice Tracks — Dark | 02 · Dark and compact | `485` | [07-practice-dark.png](screens/07-practice-dark.png) | 1× | Visibility groups; explicit role rows; editable sound inputs; default shadcn fields · implemented |
 | 08 · Tool chooser — Dark | 02 · Dark and compact | `631` | [08-tool-chooser-dark.png](screens/08-tool-chooser-dark.png) | 1× | — |
 | 09 · Minimum window | 02 · Dark and compact | `683` | [09-split-compact.png](screens/09-split-compact.png) | 1× | Visibility groups; default shadcn fields · implemented |
@@ -87,3 +96,9 @@ These notes preserve decisions and historical verification evidence; the editabl
 | 49 · Background update download · Dark | 06 · Update window | `4721` | [49-update-background-download-dark.png](screens/49-update-background-download-dark.png) | 2× | Release notes above Downloading; no percentage; red destructive Cancel and outline Hide · approved and implemented |
 | 50 · Update scheduled for next start · Light | 06 · Update window | `4739` | [50-update-scheduled.png](screens/50-update-scheduled.png) | 2× | Deferred update installation · approved and implemented |
 | 51 · Update scheduled for next start · Dark | 06 · Update window | `4755` | [51-update-scheduled-dark.png](screens/51-update-scheduled-dark.png) | 2× | Deferred update installation · approved and implemented |
+| 52 · Match staves | 01 · Desktop workspaces | `4784` | [52-match-staves.png](screens/52-match-staves.png) | 1× | Step 2: review automatic pairs, edit, and export · approved |
+| 53 · Match staves — Dark | 02 · Dark and compact | `4966` | [53-match-staves-dark.png](screens/53-match-staves-dark.png) | 1× | Dark palette for the staff matcher · approved |
+| 54 · Match staves — Minimum window | 02 · Dark and compact | `5148` | [54-match-staves-compact.png](screens/54-match-staves-compact.png) | 1× | Three-pane layout at 760 × 560 · approved |
+| 55 · Match staves — Drop target | 01 · Desktop workspaces | `5327` | [55-match-staves-drop-target.png](screens/55-match-staves-drop-target.png) | 1× | Active source and valid slot highlighted · approved |
+| 56 · Match staves — No complete pairs | 01 · Desktop workspaces | `5518` | [56-match-staves-empty.png](screens/56-match-staves-empty.png) | 1× | Export disabled until a pair is complete · approved |
+| 57 · Confirm dropped score versions | 03 · Dialogs and feedback | `5711` | [57-confirm-dropped-versions.png](screens/57-confirm-dropped-versions.png) | 1× | Step 1 for the two-file drop entry point · approved |

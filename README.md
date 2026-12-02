@@ -46,13 +46,15 @@ Create an MP3 for each selected part from a MuseScore 4 score, with that part in
 
 ### Diff versions
 
-Compare an older and a newer score and export a copy of the newer version with changes marked in red. Scorewing highlights differences in notes, rhythms, lyrics, dynamics, and more, helping singers find what changed before the next rehearsal. Check or swap the version order before exporting; MusicXML and MuseScore files can be compared with each other.
+Choose the older and newer scores, then review the staff pairs. Scorewing automatically pairs unique staves with the same name. To edit the pairs, drag staves from either side into the center, or select a staff and then choose a slot with the keyboard. You can pair individual staves from a multi-staff instrument and compare MusicXML and MuseScore files with each other.
+
+The export keeps the full newer score and marks changes only in completed pairs. Orange marks pitch, lyrics, dynamics, and other musical changes. Purple marks notes that keep the same pitch but change voice.
 
 ## Your files and results
 
 Scorewing leaves your source scores unchanged and asks before replacing existing output files. Split and merge keep all original instruments, including hidden ones. If an export reports warnings, review the affected passages in your notation app.
 
-Split and merge transform single-staff instruments; multi-staff instruments remain in the export but cannot be selected. Diff versions does not currently support multi-staff instruments. Scorewing does not display notation or play audio itself.
+Split and merge transform single-staff instruments; multi-staff instruments remain in the export but cannot be selected for those tools. Scorewing does not display notation or play audio itself.
 
 For practice tracks, keep MuseScore closed during export so Scorewing can temporarily manage its metronome setting and restore it afterward. If an export is cancelled or fails, completed MP3s are retained and their locations are reported.
 

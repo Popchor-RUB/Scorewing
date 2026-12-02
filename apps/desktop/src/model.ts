@@ -160,6 +160,17 @@ export function practiceOptions(options: PracticeOptions, presets: SoundPreset[]
 
 export type StemDirection = "up" | "down";
 
+export interface DiffStaffSelection {
+  part_id: string;
+  staff: number;
+}
+
+export interface DiffOperation {
+  kind: "diff";
+  older_id: string;
+  pairs: { older: DiffStaffSelection; newer: DiffStaffSelection }[];
+}
+
 export type Operation =
   | {
       kind: "split";
@@ -168,8 +179,7 @@ export type Operation =
       fallbacks: SplitFallback[];
       insert_fallback_slurs: boolean;
     }
-  | { kind: "merge"; groups: string[][]; stems: StemDirection[][] }
-  | { kind: "diff"; older_id: string };
+  | { kind: "merge"; groups: string[][]; stems: StemDirection[][] };
 
 export interface Arrangement {
   kind: "split" | "merge" | "practice" | "diff";
@@ -265,13 +275,11 @@ export function movePart(group: string[], index: number, offset: -1 | 1): void {
   [group[index], group[next]] = [group[next], group[index]];
 }
 
-export function operation(arrangement: Arrangement, parts: Part[], olderId?: string): Operation {
+export function operation(arrangement: Arrangement, parts: Part[]): Operation {
   if (arrangement.kind === "practice")
     throw new Error("Use practice track export for MuseScore files.");
-  if (arrangement.kind === "diff") {
-    if (!olderId) throw new Error("Choose an older MusicXML version to compare.");
-    return { kind: "diff", older_id: olderId };
-  }
+  if (arrangement.kind === "diff")
+    throw new Error("Use staff matching to compare score versions.");
   const known = new Set(parts.map((part) => part.id));
   const unsupported = new Set(parts.filter((part) => !isTransformable(part)).map((part) => part.id));
   if (arrangement.kind === "split") {

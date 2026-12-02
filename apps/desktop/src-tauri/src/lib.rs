@@ -106,7 +106,7 @@ fn split_preview(part: &Part, mode: &str) -> Result<Vec<LaneSummary>, String> {
     if !part.supported() {
         return Ok(Vec::new());
     }
-    Ok(split_plan(part, mode)
+    split_plan(part, mode)
         .map_err(|error| error.to_string())?
         .into_iter()
         .map(|lane| {
@@ -119,7 +119,7 @@ fn split_preview(part: &Part, mode: &str) -> Result<Vec<LaneSummary>, String> {
                 first_needed: FirstNeeded { measure, beat },
             })
         })
-        .collect::<Result<Vec<_>, String>>()?)
+        .collect::<Result<Vec<_>, String>>()
 }
 
 fn summarize_part(part: &Part) -> Result<PartSummary, String> {

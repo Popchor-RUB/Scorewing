@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<museScore version="4.70">
+  <Score>
+    <Division>480</Division>
+    <Part id="1">
+      <Staff id="1"><StaffType group="pitched"/></Staff>
+      <trackName>Piano</trackName>
+      <Instrument id="piano">
+        <longName>Piano</longName>
+        <instrumentId>keyboard.piano</instrumentId>
+        <Channel><program value="0"/><synti>Fluid</synti></Channel>
+      </Instrument>
+    </Part>
+    <Staff id="1">
+      <Measure><voice>
+        <TimeSig><sigN>4</sigN><sigD>4</sigD></TimeSig>
+        <Chord><durationType>whole</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+      </voice></Measure>
+      <Measure><voice>
+        <Tempo><tempo>2.716667</tempo><followText>1</followText><text><sym>metNoteQuarterUp</sym><font face="Edwin"/> = 163</text></Tempo>
+        <Chord><durationType>whole</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+      </voice></Measure>
+      <Measure><voice>
+        <RehearsalMark><text>A</text></RehearsalMark>
+        <Tempo><tempo>1.6</tempo><followText>1</followText><visible>0</visible><text><sym>metNoteQuarterUp</sym> = 96</text></Tempo>
+        <Spanner type="GradualTempoChange">
+          <GradualTempoChange><tempoChangeType>ritardando</tempoChangeType><tempoChangeFactor>0.5</tempoChangeFactor><beginText>rit.</beginText></GradualTempoChange>
+          <next><location><measures>1</measures></location></next>
+        </Spanner>
+        <Chord><durationType>whole</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+      </voice></Measure>
+      <Measure><voice>
+        <Spanner type="GradualTempoChange"><prev><location><measures>-1</measures></location></prev></Spanner>
+        <Tempo><tempo>2.166667</tempo><followText>1</followText><text><sym>metNoteQuarterUp</sym> = 130</text></Tempo>
+        <Chord><durationType>whole</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+      </voice></Measure>
+    </Staff>
+  </Score>
+</museScore>

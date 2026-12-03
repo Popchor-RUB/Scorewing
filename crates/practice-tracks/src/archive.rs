@@ -519,6 +519,7 @@ impl ScoreArchive {
                 "soloMuteState":{"mute":!options.metronome_enabled,"solo":false}}));
         }
         score.audio = json!({"activeSoundProfile":"MuseScore Basic", "master":output(0.0),"aux":[],"tracks":tracks});
+        crate::tempo::scale(&mut score.root, options.tempo_percent)?;
         Ok(score)
     }
 }
@@ -943,6 +944,72 @@ mod tests {
 
     fn native(score: &mut ScoreArchive) {
         score.audio = json!({"tracks":[{"partId":"999","instrumentId":"metronome","in":{"resourceMeta":{"id":"native-click"}}},{"partId":"88","instrumentId":"harmony"}]});
+    }
+
+    fn tempos(score: &ScoreArchive) -> Vec<Element> {
+        let mut tempos = vec![];
+        visit(&score.root, &mut |node| {
+            if node.name == "Tempo" {
+                tempos.push(node.clone());
+            }
+        });
+        tempos
+    }
+
+    #[test]
+    fn mixed_render_copy_scales_every_tempo_without_changing_source() {
+        let bytes = include_bytes!("../tests/fixtures/tempo-changes.mscx");
+        let mut source = ScoreArchive::read_bytes(bytes, "tempo fixture").unwrap();
+        // Linked staves and excerpt scores also carry their own Tempo elements.
+        let additional = parse_xml(
+            br#"<Score><Staff id="2"><Measure><voice><Tempo><tempo>2.5</tempo><followText>1</followText><play>0</play><text>150</text></Tempo></voice></Measure></Staff></Score>"#,
+            "excerpt",
+        ).unwrap();
+        source
+            .master_mut()
+            .children
+            .push(XMLNode::Element(additional));
+        let original = source.root.clone();
+        let original_tempos = tempos(&source);
+        let mut settings = options();
+        settings.parts.truncate(1);
+        for percent in [10, 50, 75, 100, 200, 300] {
+            settings.tempo_percent = percent;
+            let mixed = source.mix(&settings, "part-1", &catalog()).unwrap();
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("practice.mscz");
+            mixed.write(&path).unwrap();
+            let saved =
+                ScoreArchive::read_bytes(&std::fs::read(path).unwrap(), "render copy").unwrap();
+            let actual = tempos(&saved);
+            if percent == 100 {
+                assert_eq!(actual, original_tempos);
+            } else {
+                // Each Score gets an explicit scaled default before its written rates.
+                assert_eq!(actual.len(), original_tempos.len() + 2);
+                let expected = [2.0, 2.716667, 1.6, 2.166667, 2.0, 2.5];
+                for (tempo, expected) in actual.iter().zip(expected) {
+                    let value = child_text(tempo, "tempo").unwrap().parse::<f64>().unwrap();
+                    assert!((value - expected * f64::from(percent) / 100.0).abs() < 1e-10);
+                    assert_eq!(child_text(tempo, "followText").as_deref(), Some("0"));
+                }
+                for (tempo, original) in [1, 2, 3, 5]
+                    .into_iter()
+                    .map(|i| &actual[i])
+                    .zip(&original_tempos)
+                {
+                    let mut restored = tempo.clone();
+                    set_child(
+                        &mut restored,
+                        "tempo",
+                        child_text(original, "tempo").unwrap(),
+                    );
+                    set_child(&mut restored, "followText", "1");
+                    assert_eq!(&restored, original);
+                }
+            }
+            assert_eq!(source.root, original);
+        }
     }
 
     fn zip_entries(entries: &[(&str, &[u8])]) -> Vec<u8> {

@@ -6,6 +6,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 const KEY: &str = "application/playback/metronomeEnabled";
+#[cfg(any(test, target_os = "windows", target_os = "macos"))]
 const PLUGIN_KEY: &str = "application/paths/myPlugins";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -136,7 +137,8 @@ impl MetronomePreference {
         Ok(())
     }
 
-    #[cfg(any(test, target_os = "windows", target_os = "macos"))]
+    // Kept only to exercise recovery journals written by the old tempo plugin.
+    #[cfg(test)]
     pub(crate) fn set_plugin_path(&mut self, plugins: &Path) -> Result<()> {
         if self.restored || self.journal.plugin.is_some() {
             return Err(
@@ -526,23 +528,6 @@ fn read_ini(path: &Path) -> Result<String> {
     }
 }
 
-#[cfg(target_os = "linux")]
-pub(crate) fn isolated_plugin_config(config_dir: &Path, plugins: &Path) -> Result<()> {
-    let Store::Ini(source) = Store::discover()?;
-    let text = read_ini(&source)?;
-    let path = plugins.to_str().ok_or("Plugin path must be valid UTF-8.")?;
-    if !plugins.is_absolute() || path.chars().any(char::is_control) {
-        return Err("Plugin path must be absolute and contain no control characters.".into());
-    }
-    let value = format!("\"{}\"", path.replace('\\', "\\\\").replace('"', "\\\""));
-    let updated = edit_plugin_ini(&text, Some(&value))?;
-    let target = config_dir.join("MuseScore");
-    fs::create_dir_all(&target)
-        .map_err(|e| format!("Cannot create isolated MuseScore configuration: {e}"))?;
-    fs::write(target.join("MuseScore4.ini"), updated)
-        .map_err(|e| format!("Cannot write isolated MuseScore configuration: {e}"))
-}
-
 struct Field {
     line_start: usize,
     line_end: usize,
@@ -550,6 +535,7 @@ struct Field {
     value_end: usize,
 }
 
+#[cfg(any(test, target_os = "windows", target_os = "macos"))]
 fn plugin_field(text: &str) -> Result<Option<Field>> {
     let mut section = "";
     let mut found = None;
@@ -588,6 +574,7 @@ fn plugin_field(text: &str) -> Result<Option<Field>> {
     Ok(found)
 }
 
+#[cfg(any(test, target_os = "windows", target_os = "macos"))]
 fn edit_plugin_ini(text: &str, value: Option<&str>) -> Result<String> {
     if let Some(field) = plugin_field(text)? {
         let mut output = text.to_owned();

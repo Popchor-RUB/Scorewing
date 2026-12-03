@@ -138,9 +138,7 @@ fn export_with_preference(
             return Ok(report);
         }
     };
-    let tempo = renderer::ensure_musescore_closed(&executable)
-        .and_then(|()| crate::tempo::RenderTempo::prepare(options.tempo_percent, &mut preference));
-    let rendered = tempo.as_ref().map_err(Clone::clone).and_then(|tempo| {
+    let rendered = renderer::ensure_musescore_closed(&executable).and_then(|()| {
         let staging = tempfile::Builder::new()
             .prefix(".working-")
             .tempdir_in(directory)
@@ -304,7 +302,7 @@ fn export_with_preference(
                                         .mix(options, &jobs[index].part.key, catalog)?
                                         .write(&prepared_path)?;
                                     check_cancelled(stopped)?;
-                                    tempo.render(
+                                    renderer::run(
                                         executable,
                                         &[
                                             OsString::from("-b"),
@@ -313,7 +311,7 @@ fn export_with_preference(
                                             mp3_path.as_os_str().into(),
                                             prepared_path.as_os_str().into(),
                                         ],
-                                        &track_dir,
+                                        CONVERSION_TIMEOUT,
                                         stopped,
                                     )?;
                                     renderer::validate_mp3(&mp3_path)?;

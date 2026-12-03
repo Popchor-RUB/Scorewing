@@ -523,6 +523,38 @@ fn native_export_tempo_scales_default_and_written_rates_in_whole_song_and_sectio
 
 #[test]
 #[ignore = "Requires MuseScore 4.7.x, MS Basic, FFmpeg, and an isolated Linux profile"]
+fn native_export_tempo_scales_follow_text_and_gradual_changes() {
+    let mut profile = Native::new();
+    let source = include_bytes!("fixtures/tempo-changes.mscx");
+    // Independent 75% reference: explicit default and rewritten absolute rates.
+    // The ritardando's relative factor and all displayed tempo labels stay intact.
+    let reference = std::str::from_utf8(source)
+        .unwrap()
+        .replacen(
+            "<Measure><voice>",
+            "<Measure><voice><Tempo><tempo>1.5</tempo><followText>0</followText><visible>0</visible><text>120</text></Tempo>",
+            1,
+        )
+        .replace("<tempo>2.716667</tempo>", "<tempo>2.03750025</tempo>")
+        .replace("<tempo>1.6</tempo>", "<tempo>1.2</tempo>")
+        .replace("<tempo>2.166667</tempo>", "<tempo>1.62500025</tempo>")
+        .replace("<followText>1</followText>", "<followText>0</followText>");
+    let mut settings = options();
+    settings.parts.truncate(1);
+    settings.metronome_enabled = true;
+    settings.tempo_percent = 75;
+    let actual = profile.export(source, &settings, Some("false"));
+    settings.tempo_percent = 100;
+    let expected = profile.export(reference.as_bytes(), &settings, Some("false"));
+    assert_audio_duration("Tempo changes with ritardando", &actual[0], &expected[0]);
+    assert!(
+        correlation(&actual[0], &expected[0]) > 0.95,
+        "Scaled tempo-change audio differs from the independent reference"
+    );
+}
+
+#[test]
+#[ignore = "Requires MuseScore 4.7.x, MS Basic, FFmpeg, and an isolated Linux profile"]
 fn native_rehearsal_sections_follow_played_navigation() {
     let mut native = Native::new();
     let mark_a = "<voice><RehearsalMark><text>A</text></RehearsalMark></voice>";

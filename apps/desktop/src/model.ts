@@ -122,7 +122,7 @@ export interface PracticeResult {
   error: string | null;
   cancelled: boolean;
 }
-export interface PracticeProgress { id: string; stage: string; completed: number; running: number; total: number }
+export interface PracticeProgress { id: string; phase: "preparation" | "rendering"; stage: string; completed: number; running: number; total: number }
 export type PracticeOutputChoice = "overwrite" | "clear" | "cancel";
 export interface PracticeConflict {
   id: string;

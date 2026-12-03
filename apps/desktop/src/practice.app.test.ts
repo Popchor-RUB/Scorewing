@@ -398,9 +398,9 @@ test("practice UI configures sounds, validates exports, reports progress and ret
     assert.ok(!app.fileMenu.openEnabled);
     assert.ok(!app.fileMenu.closeEnabled);
     assert.ok(app.find<HTMLButtonElement>('[data-action="back-to-modes"]').disabled);
-    await app.event("practice-progress", { id: "/scores/unrelated.mscz", stage: "Wrong score", completed: 1, running: 1, total: 2 });
+    await app.event("practice-progress", { id: "/scores/unrelated.mscz", phase: "rendering", stage: "Wrong score", completed: 1, running: 1, total: 2 });
     assert.doesNotMatch(app.document.body.textContent!, /Wrong score/);
-    await app.event("practice-progress", { id: "/scores/first.mscz", stage: "Rendering Violin", completed: 1, running: 1, total: 2 });
+    await app.event("practice-progress", { id: "/scores/first.mscz", phase: "rendering", stage: "Rendering Violin", completed: 1, running: 1, total: 2 });
     assert.equal(app.find<HTMLInputElement>("#practice-tempo").value, "125");
     assert.match(app.find(".practice-progress").textContent!, /Rendering Violin.*1.*2/s);
     assert.ok(app.find(".practice-progress").closest('[role="dialog"]'));
@@ -417,7 +417,7 @@ test("practice UI configures sounds, validates exports, reports progress and ret
     assert.equal(app.document.querySelector('[role="dialog"]'), null);
     assert.match(app.find(".practice-results").textContent!, /Violin.mp3/);
     assert.equal(app.find<HTMLButtonElement>('[data-action="practice-export"]').disabled, false);
-    await app.event("practice-progress", { id: "/scores/first.mscz", stage: "Stale progress", completed: 2, running: 0, total: 2 });
+    await app.event("practice-progress", { id: "/scores/first.mscz", phase: "rendering", stage: "Stale progress", completed: 2, running: 0, total: 2 });
     assert.doesNotMatch(app.document.body.textContent!, /Stale progress/);
     await app.click('[data-action="practice-export"]');
     await act(async () => {
@@ -512,12 +512,21 @@ test("successful practice exports open a dismissible completion modal with a ret
     await act(async () => { app.document.activeElement?.dispatchEvent(new app.browser.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     await app.settle();
     assert.ok(app.find('[role="dialog"]'), "Escape cannot dismiss a running export");
-    await app.event("practice-progress", { id: "practice", completed: 0, running: 1, total: 1, stage: "Rendering Violin" });
+    await app.event("practice-progress", { id: "practice", phase: "preparation", completed: 2, running: 2, total: 4, stage: "Preparing files" });
+    assert.match(app.find(".practice-progress").textContent!, /2 \/ 4 preparation steps completed.*2 preparation jobs currently running/s);
+    assert.equal(percentage(), 50);
+    assert.equal(tick, undefined, "preparation tracks completed steps");
+    await app.event("practice-progress", { id: "practice", phase: "preparation", completed: 4, running: 0, total: 4, stage: "Preparing files" });
+    assert.equal(percentage(), 100);
+    await app.event("practice-progress", { id: "practice", phase: "rendering", completed: 0, running: 0, total: 1, stage: "Rendering tracks" });
+    assert.equal(percentage(), 0, "rendering starts with an empty progress bar");
+    assert.match(app.find(".practice-progress").textContent!, /0 \/ 1 tracks completed/);
+    await app.event("practice-progress", { id: "practice", phase: "rendering", completed: 0, running: 1, total: 1, stage: "Rendering Violin" });
     await advance(1000);
     assert.equal(percentage(), 10, "progress moves before a track completes");
     await advance(20_000);
     assert.equal(percentage(), 99, "estimated progress waits for successful completion");
-    await app.event("practice-progress", { id: "practice", completed: 1, running: 0, total: 1, stage: "Practice tracks complete" });
+    await app.event("practice-progress", { id: "practice", phase: "rendering", completed: 1, running: 0, total: 1, stage: "Practice tracks complete" });
     assert.equal(percentage(), 99);
     assert.equal(tick, undefined, "no active jobs leaves no timer");
     await act(async () => finish(result(directory)));
@@ -560,7 +569,7 @@ test("successful practice exports open a dismissible completion modal with a ret
     assert.equal(app.document.querySelector(".practice-results"), null, "dismissing does not show export paths in the main window");
     assert.ok(!app.document.body.textContent!.includes(directory), "the output path disappears with the modal");
     await app.click("#practice-metronome");
-    await app.event("practice-progress", { id: "practice", completed: 1, running: 0, total: 1, stage: "Late event" });
+    await app.event("practice-progress", { id: "practice", phase: "rendering", completed: 1, running: 0, total: 1, stage: "Late event" });
     assert.equal(app.document.querySelector('[role="dialog"]'), null, "rerenders do not reopen a dismissed modal");
 
     await complete("C:\\Users\\Music\\Practice tracks (3)");
@@ -577,7 +586,7 @@ test("successful practice exports open a dismissible completion modal with a ret
     await app.click('[aria-label="Close practice track completion"]');
     assert.equal(app.document.querySelector('[role="dialog"]'), null);
     await app.click('[data-action="practice-export"]');
-    await app.event("practice-progress", { id: "practice", completed: 0, running: 1, total: 1, stage: "Rendering Violin" });
+    await app.event("practice-progress", { id: "practice", phase: "rendering", completed: 0, running: 1, total: 1, stage: "Rendering Violin" });
     assert.ok(tick);
     await app.remount();
     assert.equal(tick, undefined, "unmount clears the progress timer");

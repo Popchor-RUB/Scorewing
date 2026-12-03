@@ -3,7 +3,7 @@ use crate::preferences::MetronomePreference;
 use crate::renderer::{self, CONVERSION_TIMEOUT};
 use crate::{
     CompletedTrack, ExportReport, OutputPlan, PracticeOptions, PracticePart, PracticeSection,
-    PreparedOutput, Progress, RendererConfig, Result, ScoreArchive, SoundCatalog,
+    PreparedOutput, Progress, ProgressPhase, RendererConfig, Result, ScoreArchive, SoundCatalog,
 };
 use std::ffi::OsString;
 use std::fs::{self, File};
@@ -135,6 +135,18 @@ fn export_with_preference(
     };
     let total = options.parts.iter().filter(|p| p.create_track).count()
         * (sections.len() + usize::from(options.include_whole_song));
+    let preparation_total = 1 + usize::from(!sections.is_empty()) + sections.len();
+    let mut preparation_completed = 0;
+    let preparation_progress = |completed, running| {
+        progress(Progress {
+            phase: ProgressPhase::Preparation,
+            stage: "Preparing files".into(),
+            completed,
+            running,
+            total: preparation_total,
+        });
+    };
+    let mut phase = ProgressPhase::Preparation;
     let mut preference = match preference() {
         Ok(guard) => guard,
         Err(error) => {
@@ -153,12 +165,7 @@ fn export_with_preference(
             staging.disable_cleanup(true);
             report.temporary_directory = Some(staging.path().to_string_lossy().into_owned());
         }
-        progress(Progress {
-            stage: "Preparing score".into(),
-            completed: 0,
-            running: 0,
-            total,
-        });
+        preparation_progress(0, 1);
         check_cancelled(cancelled)?;
         let extension = if bytes.starts_with(b"PK") {
             "mscz"
@@ -187,6 +194,9 @@ fn export_with_preference(
         if !sections.is_empty() && normalized.rehearsal_sections()? != all_sections {
             return Err("Normalization changed rehearsal section boundaries or labels".into());
         }
+        preparation_completed = 1;
+        preparation_progress(preparation_completed, usize::from(!sections.is_empty()));
+        check_cancelled(cancelled)?;
         let mut ranges = vec![];
         if options.include_whole_song {
             ranges.push((None, normalized.clone()));
@@ -228,34 +238,56 @@ fn export_with_preference(
             let linear = expanded.without_repeats();
             let linear_path = staging.path().join("linear.mscz");
             linear.write(&linear_path)?;
-            for (section, played_range) in sections.iter().zip(&played_ranges) {
-                check_cancelled(cancelled)?;
-                progress(Progress {
-                    stage: format!("Preparing {}", section.name),
-                    completed: 0,
-                    running: 0,
-                    total,
-                });
-                let region_path = staging.path().join(format!("{}.mscz", section.key));
-                renderer::run(
-                    &executable,
-                    &[
-                        "--region".into(),
-                        linear.region(played_range).to_string().into(),
-                        "-o".into(),
-                        region_path.as_os_str().into(),
-                        linear_path.as_os_str().into(),
-                    ],
-                    CONVERSION_TIMEOUT,
-                    cancelled,
-                )?;
-                let mut region =
-                    ScoreArchive::read_bytes(&read_bounded_score(&region_path)?, "section.mscz")?;
-                region.verify_region(&linear, played_range)?;
-                region.prepare_section(&linear, played_range);
-                region.merge_assets_from(&normalized);
-                ranges.push((Some(section), region));
-            }
+            preparation_completed = 2;
+            preparation_progress(preparation_completed, 0);
+            let mut regions = vec![None; sections.len()];
+            run_jobs(
+                sections.len(),
+                worker_count,
+                "section preparation",
+                cancelled,
+                |index, stopped| {
+                    let section = &sections[index];
+                    let played_range = &played_ranges[index];
+                    let region_path = staging.path().join(format!("{}.mscz", section.key));
+                    renderer::run(
+                        &executable,
+                        &[
+                            "--region".into(),
+                            linear.region(played_range).to_string().into(),
+                            "-o".into(),
+                            region_path.as_os_str().into(),
+                            linear_path.as_os_str().into(),
+                        ],
+                        CONVERSION_TIMEOUT,
+                        stopped,
+                    )?;
+                    check_cancelled(stopped)?;
+                    let mut region = ScoreArchive::read_bytes(
+                        &read_bounded_score(&region_path)?,
+                        "section.mscz",
+                    )?;
+                    region.verify_region(&linear, played_range)?;
+                    region.prepare_section(&linear, played_range);
+                    region.merge_assets_from(&normalized);
+                    Ok(region)
+                },
+                |index, region| {
+                    regions[index] = Some(region);
+                    Ok(())
+                },
+                |_, completed, running| {
+                    preparation_completed = 2 + completed;
+                    preparation_progress(preparation_completed, running);
+                },
+            )?;
+            // Workers finish out of order; use score order when building render jobs.
+            ranges.extend(sections.iter().zip(regions).map(|(section, region)| {
+                (
+                    Some(section),
+                    region.expect("completed section preparation"),
+                )
+            }));
         }
         let mut jobs = vec![];
         for (section, score) in &ranges {
@@ -274,186 +306,69 @@ fn export_with_preference(
                 });
             }
         }
-        let stopped = AtomicBool::new(false);
-        let workers = worker_count.max(1).min(total);
-        let (job_sender, job_receiver) = mpsc::sync_channel::<usize>(workers);
-        let job_receiver = Mutex::new(job_receiver);
-        let (result_sender, result_receiver) = mpsc::channel();
-        let result = std::thread::scope(|scope| {
-            let mut handles = vec![];
-            let mut error = None;
-            for worker in 0..workers {
-                let sender = result_sender.clone();
-                let receiver = &job_receiver;
-                let stopped = &stopped;
-                let catalog = &catalog;
-                let executable = &executable;
-                let staging = staging.path();
-                let jobs = &jobs;
-                match std::thread::Builder::new()
-                    .name(format!("practice-render-{worker}"))
-                    .spawn_scoped(scope, move || {
-                        loop {
-                            let received = receiver.lock().unwrap().recv();
-                            let Ok(index) = received else { break };
-                            if stopped.load(Ordering::Relaxed) {
-                                break;
-                            }
-                            let result =
-                                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                    let track_dir = staging.join(format!("track-{:04}", index + 1));
-                                    fs::create_dir(&track_dir).map_err(|e| {
-                                        format!("Cannot create track staging folder: {e}")
-                                    })?;
-                                    let prepared_path = track_dir.join("practice.mscz");
-                                    let mp3_path = track_dir.join("rendered.mp3");
-                                    jobs[index]
-                                        .score
-                                        .mix(options, &jobs[index].part.key, catalog)?
-                                        .write(&prepared_path)?;
-                                    check_cancelled(stopped)?;
-                                    renderer::run(
-                                        executable,
-                                        &[
-                                            OsString::from("-b"),
-                                            OsString::from("192"),
-                                            OsString::from("-o"),
-                                            mp3_path.as_os_str().into(),
-                                            prepared_path.as_os_str().into(),
-                                        ],
-                                        CONVERSION_TIMEOUT,
-                                        stopped,
-                                    )?;
-                                    renderer::validate_mp3(&mp3_path)?;
-                                    Ok::<_, String>(mp3_path)
-                                }))
-                                .unwrap_or_else(|_| {
-                                    Err("Practice-track render worker panicked.".into())
-                                });
-                            let failed = result.is_err();
-                            // Queue the cause before stopping siblings, whose cancellation is secondary.
-                            if sender.send((index, result)).is_err() {
-                                break;
-                            }
-                            if failed {
-                                stopped.store(true, Ordering::Relaxed);
-                                break;
-                            }
-                        }
-                    }) {
-                    Ok(handle) => handles.push(handle),
-                    Err(cause) => {
-                        error = Some(format!(
-                            "Cannot start practice-track render worker: {cause}"
-                        ));
-                        stopped.store(true, Ordering::Relaxed);
-                        break;
-                    }
-                }
-            }
-            drop(result_sender);
-            let mut job_sender = Some(job_sender);
-            let mut next = 0;
-            let mut running = 0;
-            if error.is_none() {
-                for (index, job) in jobs.iter().enumerate().take(workers) {
-                    job_sender.as_ref().unwrap().send(index).unwrap();
-                    next += 1;
-                    running += 1;
-                    progress(Progress {
-                        stage: format!("Rendering {}", job.name),
-                        completed: 0,
-                        running,
-                        total,
-                    });
-                }
-            } else {
-                job_sender.take();
-            }
-            loop {
-                if cancelled.load(Ordering::Relaxed) && error.is_none() {
-                    error = Some("Export cancelled.".into());
-                    stopped.store(true, Ordering::Relaxed);
-                }
-                if error.is_some() || next == total {
-                    job_sender.take();
-                }
-                match result_receiver.recv_timeout(Duration::from_millis(50)) {
-                    Ok((index, result)) => {
-                        running -= 1;
-                        if error.is_some() {
-                            progress(Progress {
-                                stage: "Stopping exports".into(),
-                                completed: report.completed.len(),
-                                running,
-                                total,
-                            });
-                            continue;
-                        }
-                        let published = result.and_then(|mp3_path| {
-                            check_cancelled(cancelled)?;
-                            let job = &jobs[index];
-                            output.publish(&mp3_path, &job.path)?;
-                            report.completed.push(CompletedTrack {
-                                key: job.key.clone(),
-                                name: job.name.clone(),
-                                path: job.path.to_string_lossy().into_owned(),
-                            });
-                            progress(Progress {
-                                stage: format!("Created {}", job.name),
-                                completed: report.completed.len(),
-                                running,
-                                total,
-                            });
-                            Ok(())
-                        });
-                        if let Err(cause) = published {
-                            error = Some(cause);
-                            stopped.store(true, Ordering::Relaxed);
-                            job_sender.take();
-                            progress(Progress {
-                                stage: "Stopping exports".into(),
-                                completed: report.completed.len(),
-                                running,
-                                total,
-                            });
-                        } else if next < total
-                            && !stopped.load(Ordering::Relaxed)
-                            && !cancelled.load(Ordering::Relaxed)
-                        {
-                            if job_sender.as_ref().unwrap().send(next).is_err() {
-                                error = Some(
-                                    "Practice-track render workers stopped unexpectedly.".into(),
-                                );
-                                stopped.store(true, Ordering::Relaxed);
-                            } else {
-                                running += 1;
-                                progress(Progress {
-                                    stage: format!("Rendering {}", jobs[next].name),
-                                    completed: report.completed.len(),
-                                    running,
-                                    total,
-                                });
-                                next += 1;
-                            }
-                        }
-                    }
-                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                }
-            }
-            for handle in handles {
-                if handle.join().is_err() && error.is_none() {
-                    error = Some("Practice-track render worker panicked.".into());
-                }
-            }
-            if error.is_none() && report.completed.len() != total {
-                error = Some(
-                    "Practice-track render workers stopped before completing the export.".into(),
-                );
-            }
-            error.map_or(Ok(()), Err)
+        check_cancelled(cancelled)?;
+        phase = ProgressPhase::Rendering;
+        progress(Progress {
+            phase,
+            stage: "Rendering tracks".into(),
+            completed: 0,
+            running: 0,
+            total,
         });
+        let result = run_jobs(
+            jobs.len(),
+            worker_count,
+            "track render",
+            cancelled,
+            |index, stopped| {
+                let track_dir = staging.path().join(format!("track-{:04}", index + 1));
+                fs::create_dir(&track_dir)
+                    .map_err(|e| format!("Cannot create track staging folder: {e}"))?;
+                let prepared_path = track_dir.join("practice.mscz");
+                let mp3_path = track_dir.join("rendered.mp3");
+                jobs[index]
+                    .score
+                    .mix(options, &jobs[index].part.key, &catalog)?
+                    .write(&prepared_path)?;
+                renderer::run(
+                    &executable,
+                    &[
+                        OsString::from("-b"),
+                        OsString::from("192"),
+                        OsString::from("-o"),
+                        mp3_path.as_os_str().into(),
+                        prepared_path.as_os_str().into(),
+                    ],
+                    CONVERSION_TIMEOUT,
+                    stopped,
+                )?;
+                renderer::validate_mp3(&mp3_path)?;
+                Ok(mp3_path)
+            },
+            |index, mp3_path| {
+                let job = &jobs[index];
+                output.publish(&mp3_path, &job.path)?;
+                report.completed.push(CompletedTrack {
+                    key: job.key.clone(),
+                    name: job.name.clone(),
+                    path: job.path.to_string_lossy().into_owned(),
+                });
+                Ok(())
+            },
+            |update, completed, running| {
+                progress(Progress {
+                    phase,
+                    stage: match update {
+                        JobUpdate::Started(index) => format!("Rendering {}", jobs[index].name),
+                        JobUpdate::Completed(index) => format!("Created {}", jobs[index].name),
+                        JobUpdate::Stopping => "Stopping exports".into(),
+                    },
+                    completed,
+                    running,
+                    total,
+                });
+            },
+        );
         report
             .completed
             .sort_by_key(|track| jobs.iter().position(|part| part.key == track.key));
@@ -469,20 +384,157 @@ fn export_with_preference(
             None => restoration,
         });
     }
+    let (stage, completed, total) = match phase {
+        ProgressPhase::Preparation => (
+            if report.cancelled {
+                "Preparation cancelled"
+            } else {
+                "Preparation stopped"
+            },
+            preparation_completed,
+            preparation_total,
+        ),
+        ProgressPhase::Rendering => (
+            if report.cancelled {
+                "Rendering cancelled"
+            } else if report.error.is_some() {
+                "Rendering stopped"
+            } else {
+                "Practice tracks complete"
+            },
+            report.completed.len(),
+            total,
+        ),
+    };
     progress(Progress {
-        stage: if report.cancelled {
-            "Rendering cancelled"
-        } else if report.error.is_some() {
-            "Rendering stopped"
-        } else {
-            "Practice tracks complete"
-        }
-        .into(),
-        completed: report.completed.len(),
+        phase,
+        stage: stage.into(),
+        completed,
         running: 0,
         total,
     });
     Ok(report)
+}
+
+enum JobUpdate {
+    Started(usize),
+    Completed(usize),
+    Stopping,
+}
+
+fn run_jobs<T: Send>(
+    total: usize,
+    worker_count: usize,
+    kind: &str,
+    cancelled: &AtomicBool,
+    run: impl Fn(usize, &AtomicBool) -> Result<T> + Sync,
+    mut complete: impl FnMut(usize, T) -> Result<()>,
+    mut progress: impl FnMut(JobUpdate, usize, usize),
+) -> Result<()> {
+    check_cancelled(cancelled)?;
+    let stopped = AtomicBool::new(false);
+    let workers = worker_count.max(1).min(total);
+    let (job_sender, job_receiver) = mpsc::sync_channel::<usize>(workers);
+    let job_receiver = Mutex::new(job_receiver);
+    let (result_sender, result_receiver) = mpsc::channel();
+    let panic_message = format!("Practice {kind} worker panicked.");
+    std::thread::scope(|scope| {
+        let mut handles = vec![];
+        let mut error = None;
+        for worker in 0..workers {
+            let sender = result_sender.clone();
+            let receiver = &job_receiver;
+            let stopped = &stopped;
+            let run = &run;
+            let panic_message = &panic_message;
+            match std::thread::Builder::new()
+                .name(format!("practice-{kind}-{worker}"))
+                .spawn_scoped(scope, move || loop {
+                    let received = receiver.lock().unwrap().recv();
+                    let Ok(index) = received else { break };
+                    if stopped.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        run(index, stopped)
+                    }))
+                    .unwrap_or_else(|_| Err(panic_message.clone()));
+                    let failed = result.is_err();
+                    // Queue the cause before stopping siblings, whose cancellation is secondary.
+                    if sender.send((index, result)).is_err() {
+                        break;
+                    }
+                    if failed {
+                        stopped.store(true, Ordering::Relaxed);
+                        break;
+                    }
+                }) {
+                Ok(handle) => handles.push(handle),
+                Err(cause) => {
+                    error = Some(format!("Cannot start practice {kind} worker: {cause}"));
+                    stopped.store(true, Ordering::Relaxed);
+                    break;
+                }
+            }
+        }
+        drop(result_sender);
+        let mut job_sender = Some(job_sender);
+        let mut next = 0;
+        let mut running = 0;
+        let mut completed = 0;
+        loop {
+            if cancelled.load(Ordering::Relaxed) && error.is_none() {
+                error = Some("Export cancelled.".into());
+                stopped.store(true, Ordering::Relaxed);
+            }
+            if error.is_none() && !stopped.load(Ordering::Relaxed) {
+                while next < total && running < workers {
+                    // The channel can hold a full worker batch, including any jobs not yet received.
+                    job_sender.as_ref().unwrap().send(next).unwrap();
+                    running += 1;
+                    progress(JobUpdate::Started(next), completed, running);
+                    next += 1;
+                }
+            }
+            if error.is_some() || next == total {
+                job_sender.take();
+            }
+            match result_receiver.recv_timeout(Duration::from_millis(50)) {
+                Ok((index, result)) => {
+                    running -= 1;
+                    if error.is_none() {
+                        match result.and_then(|value| {
+                            check_cancelled(cancelled)?;
+                            complete(index, value)
+                        }) {
+                            Ok(()) => {
+                                completed += 1;
+                                progress(JobUpdate::Completed(index), completed, running);
+                                continue;
+                            }
+                            Err(cause) => error = Some(cause),
+                        }
+                        stopped.store(true, Ordering::Relaxed);
+                        job_sender.take();
+                    }
+                    progress(JobUpdate::Stopping, completed, running);
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        for handle in handles {
+            if handle.join().is_err() && error.is_none() {
+                error = Some(panic_message.clone());
+            }
+        }
+        if error.is_none() && completed != total {
+            error = Some(format!(
+                "Practice {kind} workers stopped before completing the export."
+            ));
+        }
+        error.map_or(Ok(()), Err)
+    })
 }
 
 fn worker_limit(cpu_count: Option<usize>, selected: usize) -> usize {
@@ -653,7 +705,10 @@ dd if=/dev/zero bs=200 count=1 >> "$4" 2>/dev/null
             keep_temporary_files,
             &cancelled,
             |progress| {
-                if cancel_after_first && progress.completed == 1 {
+                if cancel_after_first
+                    && progress.phase == ProgressPhase::Rendering
+                    && progress.completed == 1
+                {
                     cancelled.store(true, Ordering::Relaxed);
                 }
             },

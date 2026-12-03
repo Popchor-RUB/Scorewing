@@ -101,8 +101,16 @@ pub struct RendererEnvironment {
     pub error: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProgressPhase {
+    Preparation,
+    Rendering,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Progress {
+    pub phase: ProgressPhase,
     pub stage: String,
     pub completed: usize,
     pub running: usize,

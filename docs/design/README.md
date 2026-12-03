@@ -1,6 +1,6 @@
 # ScoreWing design
 
-[scorewing.figcraft](scorewing.figcraft) is the single editable source of truth for the desktop UI. It contains all 57 screen/state frames on six pages, including foundations, dark and compact variants, MuseScore import, export destinations, and the update window. The update-window layers and embedded application icon were merged into the main document using the Figcraft MCP.
+[scorewing.figcraft](scorewing.figcraft) is the single editable source of truth for the desktop UI. It contains all 63 screen/state frames on six pages, including foundations, dark and compact variants, MuseScore import, export destinations, and the update window. The update-window layers and embedded application icon were merged into the main document using the Figcraft MCP.
 
 Open [the gallery](index.html) to browse every frame, or select an individual PNG below. `screens/` contains exports from the consolidated document: desktop frames at 1× and update-window frames at 2×. Frame numbers are unique across the document and prefix export filenames.
 
@@ -34,6 +34,10 @@ The tempo design in frames 05, 07, 10–15, and 21–23 is **approved**.
 ### Practice Tracks — debug exports
 
 Right-click **Create Practice Tracks** to run the same export with its working files retained in the operating system’s temporary directory. Left-click keeps the standard automatic cleanup. The debug result shows the exact temporary path and an **Open temporary folder** action, including when rendering stops or is cancelled after staging begins. **Open folder** still opens the MP3 destination. Frames 59–62 are approved.
+
+### Practice Tracks — export progress
+
+The export dialog uses the same progress bar for both phases. First it counts completed preparation steps, including shared score preparation and the selected rehearsal sections. Once preparation reaches 100%, the bar resets to 0% and counts rendered tracks. **Cancel export** is available in both phases. Frames 63 and 10 are approved and implemented.
 
 ### Compare score versions — staff matching
 
@@ -70,7 +74,7 @@ These notes preserve decisions and historical verification evidence; the editabl
 | 07 · Practice Tracks — Dark | 02 · Dark and compact | `485` | [07-practice-dark.png](screens/07-practice-dark.png) | 1× | Export tempo and reset in the dark footer · approved |
 | 08 · Tool chooser — Dark | 02 · Dark and compact | `631` | [08-tool-chooser-dark.png](screens/08-tool-chooser-dark.png) | 1× | — |
 | 09 · Minimum window | 02 · Dark and compact | `683` | [09-split-compact.png](screens/09-split-compact.png) | 1× | Compact staff name, first-needed measure and beat, and source · implemented |
-| 10 · Export in progress | 03 · Dialogs and feedback | `765` | [10-export-progress.png](screens/10-export-progress.png) | 1× | Default shadcn Progress; export tempo in the underlying workspace · approved |
+| 10 · Export in progress — Rendering | 03 · Dialogs and feedback | `765` | [10-export-progress.png](screens/10-export-progress.png) | 1× | Progress resets to 0% when rendering begins · implemented |
 | 11 · Export complete | 03 · Dialogs and feedback | `921` | [11-export-complete.png](screens/11-export-complete.png) | 1× | Export tempo behind the completion dialog · approved |
 | 12 · Renderer settings | 03 · Dialogs and feedback | `1083` | [12-renderer-settings.png](screens/12-renderer-settings.png) | 1× | Export tempo behind the renderer settings dialog · approved |
 | 13 · Sound search | 03 · Dialogs and feedback | `1254` | [13-sound-search.png](screens/13-sound-search.png) | 1× | Export tempo in the footer below sound search · approved |
@@ -123,3 +127,4 @@ These notes preserve decisions and historical verification evidence; the editabl
 | 60 · Practice export — Debug files after failure | 03 · Dialogs and feedback | `6168` | [60-practice-debug-stopped.png](screens/60-practice-debug-stopped.png) | 1× | Rendering stopped with temporary files and completed audio available · approved |
 | 61 · Practice export — Debug files (Dark) | 02 · Dark and compact | `6358` | [61-practice-debug-dark.png](screens/61-practice-debug-dark.png) | 1× | Dark result dialog · approved |
 | 62 · Practice export — Debug files (Minimum window) | 02 · Dark and compact | `6530` | [62-practice-debug-compact.png](screens/62-practice-debug-compact.png) | 1× | Result dialog at 760 × 560 · approved |
+| 63 · Export in progress — Preparation | 03 · Dialogs and feedback | `6717` | [63-export-preparation.png](screens/63-export-preparation.png) | 1× | Progress counts completed preparation steps · implemented |

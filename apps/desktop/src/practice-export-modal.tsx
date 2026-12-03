@@ -6,13 +6,12 @@ import { Progress } from "./components/ui/progress.tsx";
 import type { PracticeProgress, PracticeResult } from "./model.ts";
 import { advancePracticeProgress } from "./practice-progress.ts";
 
-function PracticeProgressContent({ progress, total: selectedTotal, cancelling, onCancel }: {
-  progress?: PracticeProgress;
+function RenderingProgress({ completed, running, total, cancelling }: {
+  completed: number;
+  running: number;
   total: number;
   cancelling: boolean;
-  onCancel: () => void;
 }) {
-  const { completed = 0, running = 0, total = selectedTotal } = progress ?? {};
   const [percentage, setPercentage] = useState(0);
   const value = advancePracticeProgress(percentage, completed, running, total, 0);
 
@@ -29,16 +28,32 @@ function PracticeProgressContent({ progress, total: selectedTotal, cancelling, o
     return () => window.clearInterval(timer);
   }, [completed, running, total, cancelling]);
 
+  return <Progress className="w-full" aria-label="Practice track rendering" value={value} />;
+}
+
+function PracticeProgressContent({ progress, total: selectedTotal, cancelling, onCancel }: {
+  progress?: PracticeProgress;
+  total: number;
+  cancelling: boolean;
+  onCancel: () => void;
+}) {
+  const { completed = 0, running = 0, total = selectedTotal } = progress ?? {};
+  const preparing = progress?.phase === "preparation";
+  const runningLabel = preparing
+    ? (running === 1 ? "preparation job" : "preparation jobs")
+    : (running === 1 ? "export" : "exports");
   return <>
     <DialogTitle>Exporting practice tracks</DialogTitle>
     <DialogDescription>Completed files are kept if rendering is cancelled.</DialogDescription>
     <div className="practice-progress dialog-body flex flex-col gap-4">
-      <p role="status">{cancelling ? "Cancelling…" : progress?.stage ?? "Choose a folder for your practice tracks."} · {completed} / {total} tracks completed</p>
-      <p className="muted">{running} {running === 1 ? "export" : "exports"} currently running</p>
-      <Progress className="w-full" aria-label="Practice track rendering" value={value} />
+      <p role="status">{cancelling ? "Cancelling…" : progress?.stage ?? "Choose a folder for your practice tracks."} · {completed} / {total} {preparing ? "preparation steps" : "tracks"} completed</p>
+      <p className="muted">{running} {runningLabel} currently running</p>
+      {progress?.phase === "rendering"
+        ? <RenderingProgress completed={completed} running={running} total={total} cancelling={cancelling} />
+        : <Progress className="w-full" aria-label="Practice file preparation" value={total > 0 ? 100 * completed / total : 0} />}
     </div>
     <div className="dialog-footer">
-      <Button variant="outline" disabled={cancelling} data-action="practice-cancel" onClick={onCancel}>{cancelling ? "Cancelling…" : "Cancel rendering"}</Button>
+      <Button variant="outline" disabled={cancelling} data-action="practice-cancel" onClick={onCancel}>{cancelling ? "Cancelling…" : "Cancel export"}</Button>
     </div>
   </>;
 }

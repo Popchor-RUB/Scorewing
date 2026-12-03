@@ -110,7 +110,22 @@ if [ "$1" = "--version" ]; then echo 'MuseScore Studio 4.7.5'; exit 0; fi
 if [ "$1" = "--sound-profile" ]; then echo normalized >> "$root/normalizations"; cp "$5" "$4"; exit $?; fi
 if [ "$1" = "-o" ]; then echo mapped >> "$root/preparations"; cp "$root/playback.mpos" "$2"; exit $?; fi
 if [ "$1" = "--unroll-repeats" ]; then echo unrolled >> "$root/preparations"; cp "$root/expanded.mscz" "$3"; exit $?; fi
-if [ "$1" = "--region" ]; then printf '%s\n' "$2" >> "$root/regions"; cp "$5" "$root/linear.mscz"; cp "$root/region.mscz" "$4"; exit $?; fi
+if [ "$1" = "--region" ]; then
+    section="$(basename "$4" .mscz)"
+    printf '%s\n' "$2" > "$root/region-$section"
+    if [ "$section" = "measure-2" ]; then cp "$5" "$root/linear.mscz" || exit 92; fi
+    printf '%s\n%s\n' "$$" "$5" > "$root/started-region-$section"
+    if [ -f "$root/block-regions" ]; then
+        i=0
+        while [ ! -f "$root/release-region-$section" ]; do
+            i=$((i+1))
+            if [ "$i" -gt 1000 ]; then echo 'test barrier timed out' >&2; exit 93; fi
+            sleep 0.01
+        done
+    fi
+    if [ -f "$root/fail-region-$section" ]; then echo 'deliberate region failure' >&2; exit 9; fi
+    cp "$root/region.mscz" "$4"; exit $?
+fi
 track="$(basename "$(dirname "$5")")"
 n="${{track#track-}}"
 cp "$5" "$root/mix-$n.mscz" || exit 92
@@ -379,7 +394,13 @@ fn two_workers_overlap_bound_concurrency_and_publish_in_completion_order() {
         let bytes = fs::read(&track.path).unwrap();
         assert!(bytes.ends_with(format!("{:04}", index + 1).as_bytes()));
     }
-    let events = progress.borrow();
+    let progress = progress.borrow();
+    let (preparation, events) = progress.split_at(2);
+    assert!(preparation
+        .iter()
+        .all(|p| p.phase == ProgressPhase::Preparation && p.total == 1));
+    assert_eq!(preparation[0].completed, 0);
+    assert_eq!(preparation[1].completed, 1);
     assert!(events
         .windows(2)
         .all(|pair| pair[0].completed <= pair[1].completed));
@@ -514,7 +535,7 @@ fn cancellation_keeps_published_track_and_stops_active_sibling() {
             release(fixture.dir.path(), 1);
         });
         fixture.run(2, &cancelled, |p| {
-            if p.completed == 1 {
+            if p.phase == ProgressPhase::Rendering && p.completed == 1 {
                 cancelled.store(true, Ordering::Relaxed);
             }
         })
@@ -580,21 +601,56 @@ fn selected_ranges_share_mix_settings_and_render_once_per_range() {
         let mut fixture = Fixture::new(2, 0).with_sections();
         fixture.options.include_whole_song = whole_song;
         let total = if whole_song { 6 } else { 4 };
+        let root = fixture.dir.path();
         for n in 1..=total {
-            release(fixture.dir.path(), n);
+            release(root, n);
         }
+        fs::write(root.join("block-regions"), []).unwrap();
         let events = std::cell::RefCell::new(vec![]);
-        let report = fixture.run(2, &AtomicBool::new(false), |p| events.borrow_mut().push(p));
+        let report = thread::scope(|scope| {
+            scope.spawn(|| {
+                wait_for(&root.join("started-region-measure-2"));
+                wait_for(&root.join("started-region-measure-3"));
+                fs::write(root.join("release-region-measure-3"), []).unwrap();
+                wait_for(&root.join("one-region-prepared"));
+                assert!(!root.join("started-0001").exists());
+                fs::write(root.join("release-region-measure-2"), []).unwrap();
+            });
+            fixture.run(2, &AtomicBool::new(false), |p| {
+                if p.phase == ProgressPhase::Preparation && p.completed == 3 {
+                    fs::write(root.join("one-region-prepared"), []).unwrap();
+                }
+                events.borrow_mut().push(p);
+            })
+        });
         assert!(report.error.is_none(), "{:?}", report.error);
         assert_eq!(report.completed.len(), total);
-        assert!(events.borrow().iter().all(|p| p.total == total));
-        assert_eq!(events.borrow().last().unwrap().completed, total);
-        let regions = fs::read_to_string(fixture.dir.path().join("regions")).unwrap();
-        let regions: Vec<serde_json::Value> = regions
-            .lines()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect();
-        assert_eq!(regions.len(), 2, "extract each section once, before mixing");
+        let events = events.borrow();
+        let (preparation, rendering) = events.split_at(
+            events
+                .iter()
+                .position(|p| p.phase == ProgressPhase::Rendering)
+                .unwrap(),
+        );
+        assert!(preparation.iter().all(|p| p.total == 4));
+        assert_eq!(
+            preparation
+                .iter()
+                .map(|p| (p.completed, p.running))
+                .collect::<Vec<_>>(),
+            [(0, 1), (1, 1), (2, 0), (2, 1), (2, 2), (3, 1), (4, 0)]
+        );
+        assert!(rendering
+            .iter()
+            .all(|p| p.phase == ProgressPhase::Rendering && p.total == total));
+        assert_eq!((rendering[0].completed, rendering[0].running), (0, 0));
+        assert_eq!(rendering.last().unwrap().completed, total);
+        let regions = ["measure-2", "measure-3"].map(|section| {
+            serde_json::from_slice::<serde_json::Value>(
+                &fs::read(root.join(format!("region-{section}"))).unwrap(),
+            )
+            .unwrap()
+        });
         assert_eq!(regions[0]["start"]["measure"], 2);
         assert_eq!(regions[0]["end"]["measure"], 4);
         assert_eq!(regions[0]["end"]["staff"], 2);
@@ -635,6 +691,41 @@ fn selected_ranges_share_mix_settings_and_render_once_per_range() {
 }
 
 #[test]
+fn interrupted_section_preparation_stops_siblings_before_rendering() {
+    for cancel in [false, true] {
+        let fixture = Fixture::new(1, 0).with_sections();
+        let root = fixture.dir.path();
+        let cancelled = AtomicBool::new(false);
+        fs::write(root.join("block-regions"), []).unwrap();
+        let report = thread::scope(|scope| {
+            scope.spawn(|| {
+                wait_for(&root.join("started-region-measure-2"));
+                wait_for(&root.join("started-region-measure-3"));
+                if cancel {
+                    cancelled.store(true, Ordering::Relaxed);
+                } else {
+                    fs::write(root.join("fail-region-measure-3"), []).unwrap();
+                    fs::write(root.join("release-region-measure-3"), []).unwrap();
+                }
+            });
+            fixture.run(2, &cancelled, |p| {
+                assert_eq!(p.phase, ProgressPhase::Preparation)
+            })
+        });
+        assert_eq!(report.cancelled, cancel);
+        let expected = if cancel {
+            "Export cancelled."
+        } else {
+            "deliberate region failure"
+        };
+        assert!(report.error.unwrap().contains(expected));
+        assert!(report.completed.is_empty());
+        assert!(!root.join("started-0001").exists());
+        fixture.assert_clean();
+    }
+}
+
+#[test]
 fn later_range_failure_or_cancellation_keeps_completed_ranges() {
     for cancel in [false, true] {
         let fixture = Fixture::new(2, if cancel { 0 } else { 4 }).with_sections();
@@ -643,7 +734,7 @@ fn later_range_failure_or_cancellation_keeps_completed_ranges() {
         }
         let cancelled = AtomicBool::new(false);
         let report = fixture.run(1, &cancelled, |p| {
-            if cancel && p.completed == 3 {
+            if cancel && p.phase == ProgressPhase::Rendering && p.completed == 3 {
                 cancelled.store(true, Ordering::Relaxed);
             }
         });

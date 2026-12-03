@@ -31,6 +31,7 @@ export interface PracticeViewProps {
   onBrowse: (kind: keyof PracticeConfig) => void;
   onDetect: () => void;
   onExport: () => void;
+  onDebugExport: () => void;
 }
 
 function RendererPath({ kind, value, placeholder, disabled, onChange, onBrowse }: {
@@ -77,7 +78,7 @@ function PracticeResults({ result }: { result: PracticeResult }) {
 
 export function PracticeView({
   parts, sections, options, defaults, onSetDefault, onSetLevelDefault, config, environment, checking, busy, rendering,
-  result, onOptionsChange, onConfigChange, onBrowse, onDetect, onExport,
+  result, onOptionsChange, onConfigChange, onBrowse, onDetect, onExport, onDebugExport,
 }: PracticeViewProps) {
   const [compact, setCompact] = useState(() => window.matchMedia("(max-width: 900px)").matches);
   const [mixOpen, setMixOpen] = useState(false);
@@ -226,7 +227,11 @@ export function PracticeView({
             </div>
             {tempoInvalid && <FieldError id="practice-tempo-error">Enter a whole number from 10 to 300%.</FieldError>}
           </Field>
-          <Button disabled={instrumentsDisabled || tempoInvalid} data-action="practice-export" onClick={onExport}>{rendering ? "Rendering…" : "Create Practice Tracks"}</Button>
+          <Button disabled={instrumentsDisabled || tempoInvalid} data-action="practice-export" onClick={onExport}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              if (!instrumentsDisabled && !tempoInvalid) onDebugExport();
+            }}>{rendering ? "Rendering…" : "Create Practice Tracks"}</Button>
         </div>
       </footer>
     </div>

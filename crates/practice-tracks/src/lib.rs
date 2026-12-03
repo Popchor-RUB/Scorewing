@@ -119,6 +119,8 @@ pub struct CompletedTrack {
 #[derive(Debug, Serialize)]
 pub struct ExportReport {
     pub directory: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub temporary_directory: Option<String>,
     pub completed: Vec<CompletedTrack>,
     pub error: Option<String>,
     pub cancelled: bool,

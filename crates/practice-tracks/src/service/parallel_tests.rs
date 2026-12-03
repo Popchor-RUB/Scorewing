@@ -235,6 +235,7 @@ printf '%s' "$n" >> "$4"
                 &self.options,
                 &self.config,
                 self.dir.path(),
+                false,
                 cancelled,
                 |p| {
                     assert!(p.running <= workers);

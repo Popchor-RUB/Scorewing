@@ -31,6 +31,10 @@ The tempo design in frames 05, 07, 10–15, and 21–23 is **approved**.
 - Start at 100% on first use and remember the last exported percentage across scores and app launches. Resetting changes the current selection; the next export remembers it.
 - Use one percentage for all selected instruments and ranges in the export. Scale every playback tempo and the 120 BPM default when no opening tempo is written. Sections use the prevailing tempo at their start. Gradual changes and fermatas follow MuseScore’s relative playback timing; pauses set in seconds retain their duration. The original score stays intact. The section exporter does not yet preserve the complete tempo map when a cut splits or inherits a gradual change; use whole-song export for those passages.
 
+### Practice Tracks — debug exports
+
+Right-click **Create Practice Tracks** to run the same export with its working files retained in the operating system’s temporary directory. Left-click keeps the standard automatic cleanup. The debug result shows the exact temporary path and an **Open temporary folder** action, including when rendering stops or is cancelled after staging begins. **Open folder** still opens the MP3 destination. Frames 59–62 are approved.
+
 ### Compare score versions — staff matching
 
 The staff-matching revision in frames 06 and 52–57 is approved and implemented.
@@ -115,3 +119,7 @@ These notes preserve decisions and historical verification evidence; the editabl
 | 56 · Match staves — No complete pairs | 01 · Desktop workspaces | `5518` | [56-match-staves-empty.png](screens/56-match-staves-empty.png) | 1× | Export disabled until a pair is complete · approved |
 | 57 · Confirm dropped score versions | 03 · Dialogs and feedback | `5711` | [57-confirm-dropped-versions.png](screens/57-confirm-dropped-versions.png) | 1× | Step 1 for the two-file drop entry point · approved |
 | 58 · Split instruments — Dark | 02 · Dark and compact | `5786` | [58-split-dark.png](screens/58-split-dark.png) | 1× | Dark palette for editable export names · implemented |
+| 59 · Practice export — Debug files | 03 · Dialogs and feedback | `5978` | [59-practice-debug.png](screens/59-practice-debug.png) | 1× | Retained staging path and folder action · approved |
+| 60 · Practice export — Debug files after failure | 03 · Dialogs and feedback | `6168` | [60-practice-debug-stopped.png](screens/60-practice-debug-stopped.png) | 1× | Rendering stopped with temporary files and completed audio available · approved |
+| 61 · Practice export — Debug files (Dark) | 02 · Dark and compact | `6358` | [61-practice-debug-dark.png](screens/61-practice-debug-dark.png) | 1× | Dark result dialog · approved |
+| 62 · Practice export — Debug files (Minimum window) | 02 · Dark and compact | `6530` | [62-practice-debug-compact.png](screens/62-practice-debug-compact.png) | 1× | Result dialog at 760 × 560 · approved |

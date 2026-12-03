@@ -51,21 +51,22 @@ export function PracticeExportModal({ result, progress, total, cancelling, onCan
   onCancel: () => void;
   onClose: () => void;
 }) {
-  const [opening, setOpening] = useState(false);
+  const [opening, setOpening] = useState<string | null>(null);
   const [error, setError] = useState("");
   const doneButton = useRef<HTMLButtonElement>(null);
+  const temporaryDirectory = result?.temporary_directory;
   const folders = [...new Set((result?.completed ?? [])
     .map((track) => track.path.replaceAll("\\", "/").split("/").at(-2))
     .filter((folder): folder is string => !!folder))]
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   useEffect(() => { if (result) doneButton.current?.focus(); }, [result]);
 
-  async function openFolder() {
-    if (opening || !result) return;
-    setOpening(true); setError("");
-    try { await invoke("open_practice_export_folder", { directory: result.directory }); }
+  async function openFolder(directory: string) {
+    if (opening) return;
+    setOpening(directory); setError("");
+    try { await invoke("open_practice_export_folder", { directory }); }
     catch (error) { setError(`Could not open the folder: ${String(error)}`); }
-    finally { setOpening(false); }
+    finally { setOpening(null); }
   }
 
   return <Dialog open disablePointerDismissal={!result} onOpenChange={(open, details) => {
@@ -86,11 +87,17 @@ export function PracticeExportModal({ result, progress, total, cancelling, onCan
           </>}
           {result.error && <p role="alert" className="text-danger">{result.error}</p>}
           {(result.cancelled || result.error) && <ul className="practice-result-files">{result.completed.map((track) => <li key={track.key}>{track.name}<p className="muted wrap-anywhere">{track.path}</p></li>)}</ul>}
+          {temporaryDirectory && <div className="grid gap-1">
+            <p className="font-semibold">Temporary files retained</p>
+            <p className="muted select-text wrap-anywhere">{temporaryDirectory}</p>
+          </div>}
           {error && <p className="text-danger" role="alert">{error}</p>}
         </div>
         <div className="dialog-footer">
+          {temporaryDirectory && <Button variant="outline" className="mr-auto" data-action="practice-open-temporary-folder" disabled={opening !== null}
+            onClick={() => void openFolder(temporaryDirectory)}>{opening === temporaryDirectory ? "Opening…" : "Open temporary folder"}</Button>}
           <Button ref={doneButton} variant="outline" data-action="practice-export-done" onClick={onClose}>Done</Button>
-          <Button data-action="practice-open-folder" disabled={opening} onClick={() => void openFolder()}>{opening ? "Opening…" : "Open folder"}</Button>
+          <Button data-action="practice-open-folder" disabled={opening !== null} onClick={() => void openFolder(result.directory)}>{opening === result.directory ? "Opening…" : "Open folder"}</Button>
         </div>
       </> : <PracticeProgressContent progress={progress} total={total} cancelling={cancelling} onCancel={onCancel} />}
     </DialogContent>

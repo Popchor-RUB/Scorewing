@@ -588,6 +588,61 @@ test("successful practice exports open a dismissible completion modal with a ret
   } finally { await app.close(); }
 });
 
+test("right-click practice export retains and opens temporary files for every result", async () => {
+  let finish: (result: PracticeResult | null) => void;
+  const requests: Record<string, unknown>[] = [];
+  const opened: unknown[] = [];
+  const app = await mountTestApp(async (command, args) => {
+    if (command === "open_files") return ["/scores/practice.mscz"];
+    if (command === "release_document") return;
+    if (command === "inspect_file") return {
+      id: "practice", name: "practice.mscz", path: "/scores/practice.mscz", format: "musescore", parts: [], error: null,
+      practice_parts: [{ key: "one", name: "Violin", visible: true, original_instruments: [], existing_preset: { bank: 0, program: 40 } }],
+    };
+    if (command === "practice_environment") return {
+      executable: "/bin/mscore", soundfont: "/sounds/MS Basic.sf3", version: "4.7.5", error: null,
+      presets: [{ bank: 0, program: 40, name: "Violin" }],
+    };
+    if (command === "export_practice_tracks") {
+      requests.push(args);
+      return new Promise<PracticeResult | null>((resolve) => { finish = resolve; });
+    }
+    if (command === "open_practice_export_folder") { opened.push(args.directory); return; }
+    throw new Error(`Unexpected command ${command}`);
+  });
+  try {
+    await app.menu("open-score");
+    await app.click('[data-mode="practice"]');
+    await app.click('[data-action="practice-export"]');
+    assert.notEqual(requests.at(-1)?.keepTemporaryFiles, true, "ordinary exports do not retain temporary files");
+    await act(async () => finish(null));
+    await app.settle();
+
+    for (const [error, cancelled] of [[null, false], ["Renderer timed out", false], [null, true]] as const) {
+      const event = new app.browser.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
+      await act(async () => { app.find('[data-action="practice-export"]').dispatchEvent(event as unknown as Event); });
+      await app.settle();
+      assert.equal(event.defaultPrevented, true);
+      assert.equal(requests.at(-1)?.keepTemporaryFiles, true);
+      assert.match(app.find('[role="dialog"]').textContent!, /Exporting practice tracks/);
+      const result = {
+        directory: "/output/practice", completed: [], error, cancelled,
+        temporary_directory: "/tmp/practice debug/音楽",
+      };
+      await act(async () => finish(result));
+      await app.settle();
+      const dialog = app.find('[role="dialog"]');
+      assert.match(dialog.textContent!, /Temporary files retained/);
+      assert.ok(dialog.textContent!.includes(result.temporary_directory), "the exact temporary path is shown");
+      if (error) assert.ok(dialog.textContent!.includes(error));
+      if (cancelled) assert.match(dialog.textContent!, /cancel/i);
+      await app.click('[data-action="practice-open-temporary-folder"]');
+      assert.equal(opened.at(-1), result.temporary_directory, "opens temporary files, not the MP3 destination");
+      await app.click('[data-action="practice-export-done"]');
+    }
+  } finally { await app.close(); }
+});
+
 test("compact Practice exposes mix and renderer settings with focus restoration", async () => {
   const app = await mountTestApp(async (command) => {
     if (command === "open_files") return ["/scores/practice.mscz"];

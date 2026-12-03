@@ -117,6 +117,7 @@ export interface PracticeEnvironment extends PracticeConfig {
 }
 export interface PracticeResult {
   directory: string;
+  temporary_directory?: string;
   completed: { key: string; name: string; path: string }[];
   error: string | null;
   cancelled: boolean;

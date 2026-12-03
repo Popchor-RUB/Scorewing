@@ -453,7 +453,8 @@ export function mountApp(container: HTMLElement): () => void {
     if (changed) await refreshEnvironment();
   }
 
-  async function exportScore() {
+  async function exportScore(keepTemporaryFiles = false) {
+    if (keepTemporaryFiles && current?.arrangement.kind !== "practice") return;
     if (current?.arrangement.kind === "diff") { await exportDiff(); return; }
     if (!current || busy() || disposed || (current.arrangement.kind === "practice" && checking)) return;
     const session = current;
@@ -471,19 +472,18 @@ export function mountApp(container: HTMLElement): () => void {
       if (options) {
         const result = await invoke<PracticeResult | null>("export_practice_tracks", {
           id: session.document.id, options, config: { ...config },
+          ...(keepTemporaryFiles ? { keepTemporaryFiles: true } : {}),
         });
         if (result && !session.progress) {
           practiceDefaults.tempo_percent = options.tempo_percent;
           savePracticeDefaults(practiceDefaults);
         }
         if (!disposed && current === session) {
-          if (result && !result.cancelled && !result.error) {
-            completedExport = result;
-            notify("Practice tracks created.");
-          } else {
-            session.result = result ?? undefined;
-            notify(result ? `${result.cancelled ? "Rendering cancelled." : "Rendering stopped."} ${result.completed.length} completed tracks retained in ${result.directory}${result.error ? `\n${result.error}` : ""}` : "Export cancelled.", !!result?.error);
-          }
+          const succeeded = result && !result.cancelled && !result.error;
+          if (result && (succeeded || result.temporary_directory)) completedExport = result;
+          else session.result = result ?? undefined;
+          if (succeeded) notify("Practice tracks created.");
+          else notify(result ? `${result.cancelled ? "Rendering cancelled." : "Rendering stopped."} ${result.completed.length} completed tracks retained in ${result.directory}${result.error ? `\n${result.error}` : ""}` : "Export cancelled.", !!result?.error);
         }
       } else {
         const result = await invoke<{ path: string; warnings: string[] } | null>("export_document", {
@@ -608,7 +608,7 @@ export function mountApp(container: HTMLElement): () => void {
             onConfigChange={(kind, value) => {
               if (busy()) return;
               config[kind] = value.trim() || null; environment = null; ++environmentRequest; checking = false; render();
-            }} onBrowse={(kind) => void browse(kind)} onDetect={() => void refreshEnvironment()} onExport={() => void exportScore()} />
+            }} onBrowse={(kind) => void browse(kind)} onDetect={() => void refreshEnvironment()} onExport={() => void exportScore()} onDebugExport={() => void exportScore(true)} />
           : session.arrangement.kind === "diff" ? <DiffWorkspace older={session.older} newer={session.document} busy={busy()}
               onChoose={(version) => void chooseDiffFile(version)} onSwap={swapDiffFiles} onContinue={() => void startDiffMatching()} />
           : session.arrangement.kind === "split" ? <SplitWorkspace parts={score!.parts} state={session.arrangement} busy={busy()} exporting={exporting}

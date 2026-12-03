@@ -1019,6 +1019,7 @@ async fn export_practice_tracks(
     id: String,
     options: PracticeOptions,
     config: RendererConfig,
+    keep_temporary_files: Option<bool>,
     documents: State<'_, SharedDocuments>,
     jobs: State<'_, SharedPracticeJob>,
 ) -> Result<Option<ExportReport>, String> {
@@ -1053,6 +1054,7 @@ async fn export_practice_tracks(
             &config,
             &output,
             &recovery_dir,
+            keep_temporary_files.unwrap_or_default(),
             &cancelled,
             |progress| {
                 let _ = app.emit(

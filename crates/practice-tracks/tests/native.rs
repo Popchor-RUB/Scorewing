@@ -119,6 +119,7 @@ impl Native {
             &self.renderer,
             self.root.path(),
             &self.root.path().join("recovery"),
+            false,
             &AtomicBool::new(false),
             |_| {},
             |plan| plan.prepare(practice_tracks::OutputChoice::Overwrite),

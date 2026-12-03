@@ -2,7 +2,8 @@
 use crate::Result;
 use serde::Deserialize;
 use std::collections::BTreeMap;
-use std::fs::{self, Metadata, OpenOptions};
+use std::fs::{self, File, Metadata};
+use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
@@ -248,35 +249,38 @@ impl PreparedOutput {
             .ok_or("Unplanned practice track output.")?;
         let folder = destination.parent().unwrap();
         self.plan.check_folder(folder, &self.plan.folders[folder])?;
+        fs::create_dir_all(folder)
+            .map_err(|e| format!("Cannot create section output folder: {e}"))?;
+
+        // The OS temp folder and the export destination can be on different filesystems.
+        // Copy to a disposable file beside the destination, then publish it atomically.
+        let mut temporary = tempfile::NamedTempFile::new_in(folder)
+            .map_err(|e| format!("Cannot prepare completed MP3 publication: {e}"))?;
+        let mut rendered =
+            File::open(source).map_err(|e| format!("Cannot read completed MP3: {e}"))?;
+        io::copy(&mut rendered, temporary.as_file_mut())
+            .and_then(|_| {
+                temporary
+                    .as_file()
+                    .set_permissions(rendered.metadata()?.permissions())
+            })
+            .and_then(|_| temporary.as_file().sync_all())
+            .map_err(|e| format!("Cannot copy completed MP3: {e}"))?;
+
+        self.plan.check_root()?;
+        self.plan.check_folder(folder, &self.plan.folders[folder])?;
         if &snapshot(destination, false)? != expected {
             return Err("An output file changed while rendering. Existing files were preserved; export again to confirm.".into());
         }
-        fs::create_dir_all(folder)
-            .map_err(|e| format!("Cannot create section output folder: {e}"))?;
-        publish(source, destination, self.overwrite && expected.is_some())
+        let result = if self.overwrite && expected.is_some() {
+            temporary.persist(destination)
+        } else {
+            temporary.persist_noclobber(destination)
+        };
+        result
+            .map(|_| ())
+            .map_err(|e| format!("Cannot publish {}: {}", destination.display(), e.error))
     }
-}
-
-fn publish(source: &Path, destination: &Path, overwrite: bool) -> Result<()> {
-    OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(source)
-        .and_then(|f| f.sync_all())
-        .map_err(|e| format!("Cannot sync completed MP3: {e}"))?;
-    let temporary = tempfile::TempPath::try_from_path(source)
-        .map_err(|e| format!("Cannot prepare completed MP3 publication: {e}"))?;
-    // Both forms publish the completed file atomically; new files never clobber a late arrival.
-    let result = if overwrite {
-        temporary.persist(destination)
-    } else {
-        temporary.persist_noclobber(destination)
-    };
-    result.map_err(|error| {
-        let message = format!("Cannot publish {}: {}", destination.display(), error.error);
-        let _ = error.path.keep();
-        message
-    })
 }
 
 #[cfg(test)]
@@ -309,7 +313,7 @@ mod tests {
         output.publish(&source, &path).unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"audio");
         assert_eq!(fs::read(dir.path().join("notes")).unwrap(), b"keep");
-        assert!(!source.exists());
+        assert_eq!(fs::read(&source).unwrap(), b"audio");
     }
 
     #[test]

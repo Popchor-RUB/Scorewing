@@ -29,6 +29,7 @@ pub fn export_tracks(
     config: &RendererConfig,
     output_parent: &Path,
     recovery_dir: &Path,
+    keep_temporary_files: bool,
     cancelled: &AtomicBool,
     progress: impl Fn(Progress),
     prepare_output: impl FnOnce(OutputPlan) -> Result<PreparedOutput>,
@@ -39,6 +40,7 @@ pub fn export_tracks(
         options,
         config,
         output_parent,
+        keep_temporary_files,
         cancelled,
         progress,
         || MetronomePreference::begin(recovery_dir, options.metronome_enabled),
@@ -65,6 +67,7 @@ fn export_with_preference(
     options: &PracticeOptions,
     config: &RendererConfig,
     output_parent: &Path,
+    keep_temporary_files: bool,
     cancelled: &AtomicBool,
     progress: impl Fn(Progress),
     preference: impl FnOnce() -> Result<MetronomePreference>,
@@ -125,6 +128,7 @@ fn export_with_preference(
     let directory = output.directory();
     let mut report = ExportReport {
         directory: directory.to_string_lossy().into_owned(),
+        temporary_directory: None,
         completed: vec![],
         error: None,
         cancelled: false,
@@ -139,10 +143,16 @@ fn export_with_preference(
         }
     };
     let rendered = renderer::ensure_musescore_closed(&executable).and_then(|()| {
-        let staging = tempfile::Builder::new()
-            .prefix(".working-")
-            .tempdir_in(directory)
-            .map_err(|e| format!("Cannot create export staging folder: {e}"))?;
+        let mut staging = tempfile::Builder::new()
+            .prefix("scorewing-practice-")
+            .tempdir()
+            .map_err(|e| {
+                format!("Cannot create practice staging folder in the OS temporary directory: {e}")
+            })?;
+        if keep_temporary_files {
+            staging.disable_cleanup(true);
+            report.temporary_directory = Some(staging.path().to_string_lossy().into_owned());
+        }
         progress(Progress {
             stage: "Preparing score".into(),
             completed: 0,
@@ -553,6 +563,7 @@ mod tests {
     fn export_fixture(
         fail_second: bool,
         cancel_after_first: bool,
+        keep_temporary_files: bool,
     ) -> (ExportReport, Vec<u8>, Vec<u8>, tempfile::TempDir) {
         use crate::{PartSettings, PresetId};
         use std::io::{Cursor, Write};
@@ -565,7 +576,7 @@ mod tests {
 if [ "$1" = "--version" ]; then echo 'MuseScore Studio 4.7.5'; exit 0; fi
 if [ "$1" = "--sound-profile" ]; then cp "$5" "$4"; exit $?; fi
 track="$(basename "$(dirname "$5")")"
-touch "$(dirname "$0")/$track"
+printf '%s\n' "$5" > "$(dirname "$0")/$track"
 if [ "$track" = "track-0002" ] && [ "{}" = "true" ]; then echo 'deliberate render failure' >&2; exit 9; fi
 printf '\377\373\260\000' > "$4"
 dd if=/dev/zero bs=200 count=1 >> "$4" 2>/dev/null
@@ -639,6 +650,7 @@ dd if=/dev/zero bs=200 count=1 >> "$4" 2>/dev/null
                 soundfont: Some(soundfont),
             },
             dir.path(),
+            keep_temporary_files,
             &cancelled,
             |progress| {
                 if cancel_after_first && progress.completed == 1 {
@@ -662,12 +674,21 @@ dd if=/dev/zero bs=200 count=1 >> "$4" 2>/dev/null
     #[test]
     #[cfg(unix)]
     fn fake_renderer_exports_duplicate_names_and_restores_preferences() {
-        let (report, _, _, dir) = export_fixture(false, false);
+        let (report, _, _, dir) = export_fixture(false, false, false);
         assert_eq!(
             Path::new(&report.directory),
             dir.path().canonicalize().unwrap()
         );
         assert!(report.error.is_none(), "{:?}", report.error);
+        assert!(report.temporary_directory.is_none());
+        let prepared = fs::read_to_string(dir.path().join("track-0001")).unwrap();
+        let staging = Path::new(prepared.trim())
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        assert_eq!(staging.parent(), Some(std::env::temp_dir().as_path()));
+        assert!(!staging.exists());
         assert_eq!(report.completed.len(), 2);
         assert_ne!(report.completed[0].path, report.completed[1].path);
         assert!(report
@@ -686,7 +707,7 @@ dd if=/dev/zero bs=200 count=1 >> "$4" 2>/dev/null
     #[cfg(unix)]
     fn fake_renderer_preserves_completed_files_on_failure_or_cancellation() {
         for (fail_second, cancel) in [(true, false), (false, true)] {
-            let (report, _, _, _dir) = export_fixture(fail_second, cancel);
+            let (report, _, _, _dir) = export_fixture(fail_second, cancel, false);
             assert_eq!(report.completed.len(), 1);
             assert!(Path::new(&report.completed[0].path).is_file());
             assert!(report.error.is_some());
@@ -697,6 +718,27 @@ dd if=/dev/zero bs=200 count=1 >> "$4" 2>/dev/null
                     .count(),
                 1
             );
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn debug_export_retains_staging_on_success_failure_and_cancellation() {
+        for (fail_second, cancel) in [(false, false), (true, false), (false, true)] {
+            let (report, _, _, _dir) = export_fixture(fail_second, cancel, true);
+            let staging = PathBuf::from(report.temporary_directory.unwrap());
+            assert_eq!(staging.parent(), Some(std::env::temp_dir().as_path()));
+            assert_eq!(report.cancelled, cancel);
+            assert_eq!(report.error.is_some(), fail_second || cancel);
+            assert!(staging.join("track-0001/practice.mscz").is_file());
+            assert_eq!(
+                fs::read(staging.join("track-0001/rendered.mp3")).unwrap(),
+                fs::read(&report.completed[0].path).unwrap()
+            );
+            if fail_second {
+                assert!(staging.join("track-0002/practice.mscz").is_file());
+            }
+            fs::remove_dir_all(staging).unwrap();
         }
     }
 

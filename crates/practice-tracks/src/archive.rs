@@ -79,7 +79,10 @@ impl ScoreArchive {
             visit(&metadata, &mut |node| {
                 if node.name == "rootfile" {
                     if let Some(name) = node.attributes.get("full-path") {
-                        if name.to_ascii_lowercase().ends_with(".mscx") {
+                        // MuseScore also lists extracted part scores as rootfiles.
+                        if name.to_ascii_lowercase().ends_with(".mscx")
+                            && !name.starts_with("Excerpts/")
+                        {
                             candidates.push(name.clone());
                         }
                     }
@@ -1019,6 +1022,54 @@ mod tests {
             zip.write_all(bytes).unwrap();
         }
         zip.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn archive_with_excerpts_opens_master_and_preserves_members() {
+        let bytes = include_bytes!("../tests/fixtures/master-with-excerpt.mscz");
+        let score = ScoreArchive::read_bytes(bytes, "master with excerpt").unwrap();
+        assert_eq!(score.score_name, "score.mscx");
+        let parts = score.parts().unwrap();
+        assert_eq!(parts.len(), 1);
+        assert_eq!(parts[0].name, "Piano");
+
+        let file = tempfile::NamedTempFile::new().unwrap();
+        score.write(file.path()).unwrap();
+        let copy =
+            ScoreArchive::read_bytes(&std::fs::read(file.path()).unwrap(), "roundtrip").unwrap();
+        assert_eq!(copy.score_name, score.score_name);
+        for (name, data) in &score.entries {
+            if name != &score.score_name && name != "audiosettings.json" {
+                assert_eq!(&copy.entries[name], data, "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn archive_metadata_still_requires_exactly_one_non_excerpt_score() {
+        let mut xml = Vec::new();
+        source().root.write(&mut xml).unwrap();
+        for rootfiles in [
+            "",
+            r#"<rootfile full-path="Excerpts/Piano/Piano.mscx"/>"#,
+            r#"<rootfile full-path="score.mscx"/><rootfile full-path="other.mscx"/>"#,
+            r#"<rootfile full-path="score.mscx"/><rootfile full-path="Excerpts-other.mscx"/>"#,
+            r#"<rootfile full-path="score.mscx"/><rootfile full-path="score.mscx"/>"#,
+        ] {
+            let metadata = format!("<container><rootfiles>{rootfiles}</rootfiles></container>");
+            let bytes = zip_entries(&[
+                ("META-INF/container.xml", metadata.as_bytes()),
+                ("score.mscx", &xml),
+                ("other.mscx", &xml),
+                ("Excerpts/Piano/Piano.mscx", &xml),
+                ("Excerpts-other.mscx", &xml),
+            ]);
+            let error = ScoreArchive::read_bytes(&bytes, "ambiguous").unwrap_err();
+            assert_eq!(
+                error, "Archive metadata must identify one master score XML file",
+                "{rootfiles}"
+            );
+        }
     }
 
     #[test]

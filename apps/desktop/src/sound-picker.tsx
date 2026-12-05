@@ -1,4 +1,4 @@
-import { Fragment, useId, useRef, useState } from "react";
+import { Fragment, useId, useRef, useState, type ReactNode } from "react";
 import { Button } from "./components/ui/button.tsx";
 import { Field, FieldError, FieldGroup, FieldLabel } from "./components/ui/field.tsx";
 import { Combobox, ComboboxCollection, ComboboxContent, ComboboxEmpty, ComboboxGroup, ComboboxInput, ComboboxItem, ComboboxLabel, ComboboxList, ComboboxSeparator } from "./components/ui/combobox.tsx";
@@ -17,9 +17,10 @@ export interface SoundPickerProps {
   isDisabled?: boolean;
   defaultValue?: PresetId | null;
   onSetDefault?: (sound: PresetId) => void;
+  trailingControl?: ReactNode;
 }
 
-export function SoundPicker({ id, label, "aria-label": accessibleLabel, presets, value, onChange, isDisabled, defaultValue, onSetDefault }: SoundPickerProps) {
+export function SoundPicker({ id, label, "aria-label": accessibleLabel, presets, value, onChange, isDisabled, defaultValue, onSetDefault, trailingControl }: SoundPickerProps) {
   const generatedId = useId();
   const inputId = id ?? generatedId;
   const { recent, remember } = useRecentSounds();
@@ -80,6 +81,7 @@ export function SoundPicker({ id, label, "aria-label": accessibleLabel, presets,
           </ComboboxContent>
         </Combobox>
       </Field>
+      {trailingControl}
       {onSetDefault && selected && (!defaultValue || key !== soundKey(defaultValue)) &&
         <Button variant="ghost" size="sm" disabled={isDisabled} aria-label={`Set default ${label.toLocaleLowerCase()}`}
           onClick={() => onSetDefault({ bank: selected.bank, program: selected.program })}>Set Default</Button>}

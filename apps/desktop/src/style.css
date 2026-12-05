@@ -294,6 +294,8 @@ label { cursor: pointer; }
 .practice-sound-row > .checkbox-row > .checkbox { margin-top: 0; }
 .practice-sound-row .sound-picker > div { flex-wrap: nowrap; align-items: center; }
 .practice-sound-row .sound-picker > div > .button { font-size: 11px; padding-inline: 7px; }
+.practice-background-level { width: 76px; flex: none; }
+.practice-background-level-inherited { background: var(--muted); }
 .practice-progress-bar, .update-download-progress { width: 100%; }
 .practice-mix-controls { display: grid; gap: 20px; }
 .practice-environment { display: grid; gap: 12px; padding-top: 24px; border-top: 1px solid var(--border); font-size: 12px; }

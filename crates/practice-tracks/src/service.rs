@@ -677,6 +677,7 @@ dd if=/dev/zero bs=200 count=1 >> "$4" 2>/dev/null
                         bank: 0,
                         program: 0,
                     }),
+                    background_level_db: None,
                     include_in_background: true,
                     create_track: true,
                 })

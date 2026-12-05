@@ -89,6 +89,7 @@ export interface PracticePartOptions {
   key: string;
   foreground_sound: PresetId | null;
   background_sound: PresetId | null;
+  background_level_db?: number | null;
   include_in_background: boolean;
   create_track: boolean;
 }
@@ -156,18 +157,24 @@ export function practiceOptions(options: PracticeOptions, presets: SoundPreset[]
     throw new Error("Choose the whole song or at least one rehearsal section.");
   if (!options.parts.some((part) => part.create_track))
     throw new Error("Choose at least one instrument to create a practice track.");
-  if (!Number.isFinite(options.background_reduction_db) || options.background_reduction_db < 0 || options.background_reduction_db > 60)
-    throw new Error("Background reduction must be between 0 and 60 dB.");
+  if (!Number.isFinite(options.background_reduction_db) || !validBackgroundLevel(-options.background_reduction_db))
+    throw new Error("Background level must be between −60 and 0 dB.");
   if (!Number.isFinite(options.metronome_db) || options.metronome_db < -60 || options.metronome_db > 0)
     throw new Error("Metronome level must be between −60 and 0 dB.");
   const valid = (sound: PresetId | null) => sound !== null && presets.some((preset) => preset.bank === sound.bank && preset.program === sound.program);
   for (const [index, part] of options.parts.entries()) {
+    if (part.background_level_db != null && !validBackgroundLevel(part.background_level_db))
+      throw new Error(`Background level for instrument ${index + 1} must be between −60 and 0 dB.`);
     if (part.create_track && !valid(part.foreground_sound))
       throw new Error(`Choose an MS Basic foreground sound for instrument ${index + 1}.`);
     if (part.include_in_background && !valid(part.background_sound))
       throw new Error(`Choose an MS Basic background sound for instrument ${index + 1}.`);
   }
   return structuredClone(options);
+}
+
+export function validBackgroundLevel(value: number): boolean {
+  return Number.isFinite(value) && value >= -60 && value <= 0;
 }
 
 export function validTempoPercent(value: number): boolean {

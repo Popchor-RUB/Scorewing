@@ -58,6 +58,8 @@ pub struct PartSettings {
     pub key: String,
     pub foreground_sound: Option<PresetId>,
     pub background_sound: Option<PresetId>,
+    /// Signed mixer level for background playback. `None` uses the global reduction.
+    pub background_level_db: Option<f64>,
     pub include_in_background: bool,
     pub create_track: bool,
 }

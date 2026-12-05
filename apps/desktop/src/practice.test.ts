@@ -44,7 +44,7 @@ test("practice validates active sounds, target selection, and finite level limit
   state.parts[1].background_sound = presets[1];
   for (const invalid of [NaN, Infinity, -1, 61]) {
     state.background_reduction_db = invalid;
-    assert.throws(() => practiceOptions(state, presets), /Background reduction/);
+    assert.throws(() => practiceOptions(state, presets), /Background level/);
   }
   state.background_reduction_db = 60;
   for (const invalid of [NaN, -Infinity, -61, 1]) {

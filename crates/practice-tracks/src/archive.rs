@@ -584,7 +584,7 @@ impl PracticeOptions {
             || !self.metronome_db.is_finite()
             || !(-60.0..=0.0).contains(&self.metronome_db)
         {
-            return Err("Background reduction must be 0–60 dB and metronome level −60–0 dB".into());
+            return Err("Background and metronome levels must be between −60 and 0 dB".into());
         }
         if self.parts.len() != parts.len() {
             return Err("Settings must include every score instrument exactly once".into());
@@ -593,6 +593,12 @@ impl PracticeOptions {
         for part in &self.parts {
             if !parts.iter().any(|p| p.key == part.key) || !seen.insert(&part.key) {
                 return Err("Unknown or duplicate instrument key".into());
+            }
+            if part
+                .background_level_db
+                .is_some_and(|db| !db.is_finite() || !(-60.0..=0.0).contains(&db))
+            {
+                return Err("Instrument background level must be −60–0 dB".into());
             }
             for (required, sound) in [
                 (part.create_track, part.foreground_sound),
@@ -870,9 +876,17 @@ fn configure(
         set_child(channel, "solo", "0");
     }
     if known.insert((part_id.into(), id.clone())) {
+        let level_db = if foreground {
+            0.0
+        } else {
+            setting
+                .background_level_db
+                .filter(|_| active)
+                .unwrap_or(-options.background_reduction_db)
+        };
         tracks.push(json!({"partId":part_id,"instrumentId":id,
             "in":{"resourceMeta":resource(preset),"unitConfiguration":{}},
-            "out":output(if foreground { 0.0 } else { -options.background_reduction_db }),
+            "out":output(level_db),
             "soloMuteState":{"mute":!active,"solo":false}}));
     }
     Ok(())
@@ -935,6 +949,7 @@ mod tests {
                         bank: 0,
                         program: 0,
                     }),
+                    background_level_db: None,
                     include_in_background: index == 1,
                     create_track: index != 3,
                 })
@@ -1247,6 +1262,68 @@ mod tests {
             "StaffText" => assert_eq!(elements(node).count(), 0),
             _ => (),
         });
+    }
+
+    #[test]
+    fn background_levels_inherit_or_override_without_changing_roles() {
+        let score = source();
+        let mut request = options();
+        request.parts[1].background_level_db = Some(-24.0);
+        request.parts[2].background_level_db = Some(0.0);
+        request.parts[2].include_in_background = true;
+
+        let assert_track = |mix: &ScoreArchive, part_id, level_db, muted| {
+            let tracks = mix.audio["tracks"].as_array().unwrap();
+            let matching: Vec<_> = tracks
+                .iter()
+                .filter(|track| track["partId"] == part_id)
+                .collect();
+            assert!(!matching.is_empty(), "Missing part {part_id}");
+            for track in matching {
+                assert_eq!(track["out"]["volumeDb"], level_db);
+                assert_eq!(track["soloMuteState"]["mute"], muted);
+            }
+        };
+
+        let mix = score.mix(&request, "part-2", &catalog()).unwrap();
+        assert_track(&mix, "1", -9.0, false);
+        assert_track(&mix, "2", 0.0, false);
+        assert_track(&mix, "3", 0.0, false);
+
+        request.parts[1].include_in_background = true;
+        request.parts[2].include_in_background = false;
+        let mix = score.mix(&request, "part-1", &catalog()).unwrap();
+        assert_track(&mix, "2", -24.0, false);
+        assert_track(&mix, "3", -9.0, true);
+    }
+
+    #[test]
+    fn background_level_defaults_and_validation() {
+        let score = source();
+        let parts = score.parts().unwrap();
+        let mut json = serde_json::to_value(options()).unwrap();
+        json["parts"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("background_level_db");
+        let mut request: PracticeOptions = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(request.parts[0].background_level_db, None);
+        json["parts"][0]["background_level_db"] = Value::Null;
+        assert_eq!(
+            serde_json::from_value::<PracticeOptions>(json)
+                .unwrap()
+                .parts[0]
+                .background_level_db,
+            None
+        );
+        for db in [-60.0, -24.0, 0.0] {
+            request.parts[0].background_level_db = Some(db);
+            assert!(request.validate(&parts, &catalog()).is_ok());
+        }
+        for db in [-60.1, 0.1, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            request.parts[0].background_level_db = Some(db);
+            assert!(request.validate(&parts, &catalog()).is_err());
+        }
     }
 
     #[test]

@@ -190,7 +190,7 @@ test("practice visibility groups preserve source indices and independent sound r
         assert.match(app.find(choice(field, index)).textContent!, new RegExp(`${label}.*Source ${index}`));
         assert.equal(picker(role, index).disabled, !visible);
         assert.equal(picker(role, index).value, "Violin", "saved sounds stay visible for unchecked roles");
-        assert.equal(defaultButton(role, index).disabled, !visible);
+        assert.equal(app.document.querySelector(`[aria-labelledby="practice-part-${index}"] [aria-label="Set default ${role} instrument"]`), null);
         assert.equal(picker(role, index).closest(".practice-sound-row"), app.find(choice(field, index)).parentElement, "checkbox and corresponding sound share a row");
       }
     }
@@ -223,6 +223,77 @@ test("practice visibility groups preserve source indices and independent sound r
     assert.deepEqual(requests[0].parts[3].foreground_sound, { bank: 0, program: 0 });
     assert.deepEqual(requests[0].parts[3].background_sound, { bank: 0, program: 0 });
     assert.deepEqual(requests[0].parts[1].foreground_sound, { bank: 0, program: 40 });
+  } finally { await app.close(); }
+});
+
+test("background levels inherit live, retain explicit overrides, and validate exports", async () => {
+  const requests: PracticeOptions[] = [];
+  const app = await mountTestApp(async (command, args) => {
+    if (command === "open_files") return ["/scores/levels.mscz"];
+    if (command === "release_document") return;
+    if (command === "inspect_file") return {
+      id: "levels", name: "levels.mscz", path: args.path, format: "musescore", parts: [], error: null,
+      practice_parts: [{ key: "one", name: "Piano", visible: true, original_instruments: [], existing_preset: { bank: 0, program: 0 } }],
+    };
+    if (command === "practice_environment") return {
+      executable: "/bin/mscore", soundfont: "/sounds/MS Basic.sf3", version: "4.7.5", error: null,
+      presets: [{ bank: 0, program: 0, name: "Piano" }, { bank: 0, program: 40, name: "Violin" }],
+    };
+    if (command === "export_practice_tracks") { requests.push(args.options as PracticeOptions); return null; }
+    throw new Error(`Unexpected command ${command}`);
+  });
+  const level = () => app.find<HTMLInputElement>("#background-level-0");
+  const soundDefault = '[aria-label="Set default background instrument"]';
+  try {
+    await app.menu("open-score");
+    await app.click('[data-mode="practice"]');
+    assert.equal(level().value, "-6");
+    assert.ok(level().closest(".practice-background-level-inherited"));
+    assert.equal(app.document.querySelector(soundDefault), null);
+    await app.input("#background-reduction", "-12");
+    assert.equal(level().value, "-12");
+    await app.input("#background-level-0", "0");
+    assert.equal(app.document.querySelector(soundDefault), null, "level changes never offer a sound default");
+    assert.equal(level().closest(".practice-background-level-inherited"), null);
+    await app.input("#background-reduction", "0");
+    await app.input("#background-reduction", "-9");
+    assert.equal(level().value, "0", "an explicit value stays fixed even after matching the global level");
+    await app.click('[data-practice-index="0"][data-practice-field="include_in_background"]');
+    assert.ok(level().disabled);
+    await app.click('[data-practice-index="0"][data-practice-field="include_in_background"]');
+    assert.equal(level().value, "0");
+    await app.click('[data-action="back-to-modes"]');
+    await app.click('[data-mode="practice"]');
+    assert.equal(level().value, "0");
+    await app.click('[data-action="practice-export"]');
+    assert.equal(requests.at(-1)!.parts[0].background_level_db, 0);
+    assert.equal(requests.at(-1)!.background_reduction_db, 9);
+    for (const invalid of ["-", "abc", "-61", "1"]) {
+      await app.input("#background-level-0", invalid);
+      assert.equal(level().getAttribute("aria-invalid"), "true");
+      await app.click('[data-action="practice-export"]');
+      assert.equal(requests.length, 1, `${invalid} cannot be exported`);
+    }
+    await app.input("#background-level-0", "");
+    assert.equal(level().value, "-9", "clearing restores the current inherited level");
+    await app.click('[data-action="practice-export"]');
+    assert.equal(requests.at(-1)!.parts[0].background_level_db, null);
+    await act(async () => {
+      const field = level();
+      field.focus();
+      Object.getOwnPropertyDescriptor(app.browser.HTMLInputElement.prototype, "value")!.set!.call(field, "-12.5");
+      field.dispatchEvent(new app.browser.Event("input", { bubbles: true }) as unknown as Event);
+    });
+    await act(async () => { app.find<HTMLButtonElement>('[data-action="practice-export"]').click(); });
+    await app.settle();
+    assert.equal(requests.at(-1)!.parts[0].background_level_db, -12.5, "export sees an edit even before blur");
+    await app.choose("#background_sound-0", "Violin");
+    assert.ok(app.document.querySelector(soundDefault), "changed sounds offer Set Default");
+    await app.menu("close-score");
+    await app.menu("open-score");
+    await app.click('[data-mode="practice"]');
+    assert.equal(level().value, "-6", "reopening resets the per-score override and unsaved global level");
+    assert.equal(app.document.querySelector(soundDefault), null);
   } finally { await app.close(); }
 });
 
@@ -348,7 +419,7 @@ test("practice UI configures sounds, validates exports, reports progress and ret
     await app.choose("#background_sound-1", "Violin");
     await app.click("#practice-metronome");
     for (const [id, invalidValues, validValues] of [
-      ["background-reduction", ["", "-1", "61"], ["0", "60"]],
+      ["background-reduction", ["", "1", "-61"], ["0", "-60"]],
       ["metronome-level", ["", "-61", "1"], ["-60", "0"]],
     ] as const) {
       for (const value of invalidValues) {
@@ -365,11 +436,11 @@ test("practice UI configures sounds, validates exports, reports progress and ret
       }
     }
     await app.input("#metronome-level", "-12");
-    await app.input("#background-reduction", "9");
+    await app.input("#background-reduction", "-9");
     await app.click('[data-action="back-to-modes"]');
     assert.equal(app.document.activeElement, app.find('[data-mode="practice"]'));
     await app.click('[data-mode="practice"]');
-    assert.equal(app.find<HTMLInputElement>("#background-reduction").value, "9", "Back preserves practice levels");
+    assert.equal(app.find<HTMLInputElement>("#background-reduction").value, "-9", "Back preserves practice levels");
     assert.equal(app.find<HTMLInputElement>("#foreground_sound-0").value, "Piano", "Back preserves practice sounds");
     assert.equal(app.find<HTMLInputElement>("#practice-tempo").value, "100");
     assert.ok(app.find<HTMLButtonElement>('[data-action="practice-tempo-reset"]').disabled);
@@ -448,7 +519,7 @@ test("practice UI configures sounds, validates exports, reports progress and ret
     await app.menu("open-score");
     await app.click('[data-mode="practice"]');
     assert.equal(app.find<HTMLInputElement>("#practice-tempo").value, "125", "reset and abandoned export do not replace the last exported tempo");
-    assert.equal(app.find<HTMLInputElement>("#background-reduction").value, "6", "unsaved levels reset on the next score");
+    assert.equal(app.find<HTMLInputElement>("#background-reduction").value, "-6", "unsaved levels reset on the next score");
     assert.equal(app.find<HTMLInputElement>("#practice-metronome").checked, true);
     assert.equal(app.find<HTMLInputElement>("#metronome-level").value, "-6");
     assert.equal(app.find<HTMLInputElement>("#foreground_sound-0").value, "Violin");
@@ -678,15 +749,15 @@ test("compact Practice exposes mix and renderer settings with focus restoration"
     assert.equal(app.document.querySelector("#background-reduction"), null, "mix controls live in the compact dialog");
     await app.click(".practice-compact-settings");
     assert.match(app.find('[role="dialog"]').textContent!, /Mix & renderer/);
-    assert.equal(app.find<HTMLInputElement>("#background-reduction").value, "6");
-    await app.input("#background-reduction", "11");
+    assert.equal(app.find<HTMLInputElement>("#background-reduction").value, "-6");
+    await app.input("#background-reduction", "-11");
     await app.click('[data-action="practice-settings"]');
     assert.equal(app.document.querySelectorAll('[role="dialog"]').length, 1);
     assert.match(app.find('[role="dialog"]').textContent!, /MuseScore settings/);
     await app.click('[aria-label="Close MuseScore settings"]');
     assert.equal(app.document.activeElement, app.find(".practice-compact-settings"));
     await app.click(".practice-compact-settings");
-    assert.equal(app.find<HTMLInputElement>("#background-reduction").value, "11");
+    assert.equal(app.find<HTMLInputElement>("#background-reduction").value, "-11");
     await act(async () => { app.document.activeElement?.dispatchEvent(new app.browser.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     await app.settle();
     assert.equal(app.document.querySelector('[role="dialog"]'), null);
@@ -771,7 +842,7 @@ test("explicit practice defaults update each mode independently and survive scor
   try {
     await app.menu("open-score");
     await app.click('[data-mode="practice"]');
-    assert.equal(app.document.querySelector('[aria-label="Set default background reduction"]'), null);
+    assert.equal(app.document.querySelector('[aria-label="Set default background level"]'), null);
     await app.choose("#foreground_sound-0", "Piano");
     assert.equal(value("foreground_sound-1"), "Violin", "choosing a sound alone does not update other pickers");
     assert.equal(saved().foreground_sound, undefined, "choosing alone does not save a default");
@@ -794,26 +865,26 @@ test("explicit practice defaults update each mode independently and survive scor
     assert.equal(value("background_sound-2"), "Piano");
 
     await app.click("#practice-metronome");
-    await app.input("#background-reduction", "9");
+    await app.input("#background-reduction", "-9");
     await app.input("#metronome-level", "-12");
     assert.equal(saved().metronome_enabled, true, "the checkbox saves automatically");
     assert.equal(saved().background_reduction_db, undefined);
     assert.equal(saved().metronome_db, undefined);
-    await app.click('[aria-label="Set default background reduction"]');
+    await app.click('[aria-label="Set default background level"]');
     assert.equal(saved().background_reduction_db, 9);
     assert.equal(saved().metronome_db, undefined, "saving reduction does not save metronome level");
     await app.click('[aria-label="Set default metronome level"]');
     assert.equal(saved().metronome_db, -12);
-    assert.equal(app.document.querySelector('[aria-label="Set default background reduction"]'), null);
+    assert.equal(app.document.querySelector('[aria-label="Set default background level"]'), null);
     assert.equal(app.document.querySelector('[aria-label="Set default metronome level"]'), null);
-    await app.input("#background-reduction", "15");
+    await app.input("#background-reduction", "-15");
     await app.input("#metronome-level", "-20");
     await app.choose("#foreground_sound-0", "Piano");
 
     const assertDefaults = () => {
       assert.equal(value("foreground_sound-0"), "Violin");
       assert.equal(value("background_sound-0"), "Piano");
-      assert.equal(value("background-reduction"), "9");
+      assert.equal(value("background-reduction"), "-9");
       assert.equal(value("metronome-level"), "-12");
       assert.equal(app.find<HTMLInputElement>("#practice-metronome").checked, true);
       assert.ok(app.find<HTMLInputElement>("#foreground_sound-2").disabled, "membership choices remain per score");

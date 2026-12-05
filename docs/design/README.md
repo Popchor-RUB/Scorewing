@@ -31,6 +31,16 @@ The tempo design in frames 05, 07, 10–15, and 21–23 is **approved**.
 - Start at 100% on first use and remember the last exported percentage across scores and app launches. Resetting changes the current selection; the next export remembers it.
 - Use one percentage for all selected instruments and ranges in the export. Scale every playback tempo and the 120 BPM default when no opening tempo is written. Sections use the prevailing tempo at their start. Gradual changes and fermatas follow MuseScore’s relative playback timing; pauses set in seconds retain their duration. The original score stays intact. The section exporter does not yet preserve the complete tempo map when a cut splits or inherits a gradual change; use whole-song export for those passages.
 
+### Practice Tracks — per-instrument background level
+
+The background level design in frames 05, 07, 10–15, 21–23, and 59–63 is **approved and implemented**.
+
+- Label the global control **Background level (dB)**. Place a numeric dB field immediately to the right of each background sound picker. By default it shows and follows the current global level. Its muted background indicates inheritance; the field is still editable.
+- An override uses a white field in light mode and the standard editable field color in dark mode. It stays fixed even if the global value later matches it. Clear the field and leave it to restore the current global value.
+- **Set Default** is shown only when the selected sound differs from its role default. Editing the level alone does not show the button. When the button is hidden, the sound picker uses the freed space and the dB field stays immediately beside it.
+- The global and per-instrument fields accept −60 to 0 dB. More negative values are quieter, and 0 dB means no reduction. For example, the former 6 dB reduction is shown as −6 dB at the same loudness. Use the override only when that instrument accompanies another track; the instrument’s foreground level is unchanged.
+- Unchecking **Include in background** disables the field and retains its override. Overrides survive tool switches while the score is open and reset when it is reopened.
+
 ### Practice Tracks — debug exports
 
 Right-click **Create Practice Tracks** to run the same export with its working files retained in the operating system’s temporary directory. Left-click keeps the standard automatic cleanup. The debug result shows the exact temporary path and an **Open temporary folder** action, including when rendering stops or is cancelled after staging begins. **Open folder** still opens the MP3 destination. Frames 59–62 are approved.
@@ -69,25 +79,25 @@ These notes preserve decisions and historical verification evidence; the editabl
 | 02 · Tool chooser | 01 · Desktop workspaces | `47` | [02-tool-chooser.png](screens/02-tool-chooser.png) | 1× | — |
 | 03 · Split instruments | 01 · Desktop workspaces | `99` | [03-split.png](screens/03-split.png) | 1× | Editable export names with first-needed measure and beat · implemented |
 | 04 · Merge instruments | 01 · Desktop workspaces | `184` | [04-merge.png](screens/04-merge.png) | 1× | Visibility groups; single-line entries; inline statuses; fixed merge footer; default shadcn fields · implemented |
-| 05 · Practice Tracks | 01 · Desktop workspaces | `279` | [05-practice.png](screens/05-practice.png) | 1× | Export tempo and reset in the footer · approved |
+| 05 · Practice Tracks | 01 · Desktop workspaces | `279` | [05-practice.png](screens/05-practice.png) | 1× | Per-instrument background level in negative dB; Set Default shown only for a changed sound · approved |
 | 06 · Choose score versions | 01 · Desktop workspaces | `423` | [06-diff.png](screens/06-diff.png) | 1× | Step 1: choose versions and continue to matching · approved |
-| 07 · Practice Tracks — Dark | 02 · Dark and compact | `485` | [07-practice-dark.png](screens/07-practice-dark.png) | 1× | Export tempo and reset in the dark footer · approved |
+| 07 · Practice Tracks — Dark | 02 · Dark and compact | `485` | [07-practice-dark.png](screens/07-practice-dark.png) | 1× | Dark palette for inherited and overridden background levels · approved |
 | 08 · Tool chooser — Dark | 02 · Dark and compact | `631` | [08-tool-chooser-dark.png](screens/08-tool-chooser-dark.png) | 1× | — |
 | 09 · Minimum window | 02 · Dark and compact | `683` | [09-split-compact.png](screens/09-split-compact.png) | 1× | Compact staff name, first-needed measure and beat, and source · implemented |
-| 10 · Export in progress — Rendering | 03 · Dialogs and feedback | `765` | [10-export-progress.png](screens/10-export-progress.png) | 1× | Progress resets to 0% when rendering begins · implemented |
-| 11 · Export complete | 03 · Dialogs and feedback | `921` | [11-export-complete.png](screens/11-export-complete.png) | 1× | Export tempo behind the completion dialog · approved |
-| 12 · Renderer settings | 03 · Dialogs and feedback | `1083` | [12-renderer-settings.png](screens/12-renderer-settings.png) | 1× | Export tempo behind the renderer settings dialog · approved |
-| 13 · Sound search | 03 · Dialogs and feedback | `1254` | [13-sound-search.png](screens/13-sound-search.png) | 1× | Export tempo in the footer below sound search · approved |
-| 14 · Partial export | 03 · Dialogs and feedback | `1412` | [14-partial-export.png](screens/14-partial-export.png) | 1× | Export tempo alongside retained partial results · approved |
-| 15 · Practice Tracks — Minimum window | 02 · Dark and compact | `1570` | [15-practice-compact.png](screens/15-practice-compact.png) | 1× | Export tempo and reset in the compact footer · approved |
+| 10 · Export in progress — Rendering | 03 · Dialogs and feedback | `765` | [10-export-progress.png](screens/10-export-progress.png) | 1× | Background level fields behind the rendering dialog · approved |
+| 11 · Export complete | 03 · Dialogs and feedback | `921` | [11-export-complete.png](screens/11-export-complete.png) | 1× | Background level fields behind the completion dialog · approved |
+| 12 · Renderer settings | 03 · Dialogs and feedback | `1083` | [12-renderer-settings.png](screens/12-renderer-settings.png) | 1× | Background level fields behind renderer settings · approved |
+| 13 · Sound search | 03 · Dialogs and feedback | `1254` | [13-sound-search.png](screens/13-sound-search.png) | 1× | Background level fields in the sound search workspace · approved |
+| 14 · Partial export | 03 · Dialogs and feedback | `1412` | [14-partial-export.png](screens/14-partial-export.png) | 1× | Background level fields behind the partial result · approved |
+| 15 · Practice Tracks — Minimum window | 02 · Dark and compact | `1570` | [15-practice-compact.png](screens/15-practice-compact.png) | 1× | Background level remains beside the sound picker at minimum width · approved |
 | 16 · Design foundations | 04 · Design foundations | `1690` | [16-foundations.png](screens/16-foundations.png) | 1× | Default shadcn fields · implemented |
 | 17 · MuseScore import — Split defaults | 01 · Desktop workspaces | `2255` | [17-musescore-split.png](screens/17-musescore-split.png) | 1× | MuseScore defaults and editable export names · implemented |
 | 18 · MuseScore import — Merge defaults | 01 · Desktop workspaces | `2368` | [18-musescore-merge.png](screens/18-musescore-merge.png) | 1× | Visibility groups; single-line entries; inline statuses; fixed merge footer; default shadcn fields · implemented |
 | 19 · Export completed with mark warnings | 01 · Desktop workspaces | `2529` | [19-export-warning.png](screens/19-export-warning.png) | 1× | Editable export names in underlying Split preview · implemented |
 | 20 · Default export filenames | 05 · Export destinations | `3106` | [20-export-filenames.png](screens/20-export-filenames.png) | 1× | — |
-| 21 · Practice tracks — direct output | 05 · Export destinations | `2674` | [21-practice-direct-output.png](screens/21-practice-direct-output.png) | 1× | Export tempo behind the destination confirmation · approved |
-| 22 · Existing tracks — overwrite | 05 · Export destinations | `2818` | [22-overwrite.png](screens/22-overwrite.png) | 1× | Export tempo behind the overwrite confirmation · approved |
-| 23 · Existing tracks — clear folder | 05 · Export destinations | `2962` | [23-clear-folder.png](screens/23-clear-folder.png) | 1× | Export tempo behind the clear-folder confirmation · approved |
+| 21 · Practice tracks — direct output | 05 · Export destinations | `2674` | [21-practice-direct-output.png](screens/21-practice-direct-output.png) | 1× | Background level fields behind the destination confirmation · approved |
+| 22 · Existing tracks — overwrite | 05 · Export destinations | `2818` | [22-overwrite.png](screens/22-overwrite.png) | 1× | Background level fields behind the overwrite confirmation · approved |
+| 23 · Existing tracks — clear folder | 05 · Export destinations | `2962` | [23-clear-folder.png](screens/23-clear-folder.png) | 1× | Background level fields behind the clear-folder confirmation · approved |
 | 24 · Update available · Light | 06 · Update window | `3177` | [24-update-available-light.png](screens/24-update-available-light.png) | 2× | November 7 update controls · approved and implemented |
 | 25 · Update available · Dark | 06 · Update window | `3189` | [25-update-available-dark.png](screens/25-update-available-dark.png) | 2× | November 7 update controls · approved and implemented |
 | 26 · Installation disabled · Light | 06 · Update window | `3201` | [26-update-installation-disabled.png](screens/26-update-installation-disabled.png) | 2× | November 7 update controls · approved and implemented |
@@ -123,8 +133,8 @@ These notes preserve decisions and historical verification evidence; the editabl
 | 56 · Match staves — No complete pairs | 01 · Desktop workspaces | `5518` | [56-match-staves-empty.png](screens/56-match-staves-empty.png) | 1× | Export disabled until a pair is complete · approved |
 | 57 · Confirm dropped score versions | 03 · Dialogs and feedback | `5711` | [57-confirm-dropped-versions.png](screens/57-confirm-dropped-versions.png) | 1× | Step 1 for the two-file drop entry point · approved |
 | 58 · Split instruments — Dark | 02 · Dark and compact | `5786` | [58-split-dark.png](screens/58-split-dark.png) | 1× | Dark palette for editable export names · implemented |
-| 59 · Practice export — Debug files | 03 · Dialogs and feedback | `5978` | [59-practice-debug.png](screens/59-practice-debug.png) | 1× | Retained staging path and folder action · approved |
-| 60 · Practice export — Debug files after failure | 03 · Dialogs and feedback | `6168` | [60-practice-debug-stopped.png](screens/60-practice-debug-stopped.png) | 1× | Rendering stopped with temporary files and completed audio available · approved |
-| 61 · Practice export — Debug files (Dark) | 02 · Dark and compact | `6358` | [61-practice-debug-dark.png](screens/61-practice-debug-dark.png) | 1× | Dark result dialog · approved |
-| 62 · Practice export — Debug files (Minimum window) | 02 · Dark and compact | `6530` | [62-practice-debug-compact.png](screens/62-practice-debug-compact.png) | 1× | Result dialog at 760 × 560 · approved |
-| 63 · Export in progress — Preparation | 03 · Dialogs and feedback | `6717` | [63-export-preparation.png](screens/63-export-preparation.png) | 1× | Progress counts completed preparation steps · implemented |
+| 59 · Practice export — Debug files | 03 · Dialogs and feedback | `5978` | [59-practice-debug.png](screens/59-practice-debug.png) | 1× | Background level fields behind the debug result · approved |
+| 60 · Practice export — Debug files after failure | 03 · Dialogs and feedback | `6168` | [60-practice-debug-stopped.png](screens/60-practice-debug-stopped.png) | 1× | Background level fields behind the stopped debug result · approved |
+| 61 · Practice export — Debug files (Dark) | 02 · Dark and compact | `6358` | [61-practice-debug-dark.png](screens/61-practice-debug-dark.png) | 1× | Background level fields in the dark debug workspace · approved |
+| 62 · Practice export — Debug files (Minimum window) | 02 · Dark and compact | `6530` | [62-practice-debug-compact.png](screens/62-practice-debug-compact.png) | 1× | Background level fields in the compact debug workspace · approved |
+| 63 · Export in progress — Preparation | 03 · Dialogs and feedback | `6717` | [63-export-preparation.png](screens/63-export-preparation.png) | 1× | Background level fields behind the preparation dialog · approved |

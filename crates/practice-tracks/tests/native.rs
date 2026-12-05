@@ -204,6 +204,7 @@ fn options() -> PracticeOptions {
                     bank: 0,
                     program: 0,
                 }),
+                background_level_db: None,
                 include_in_background: index < 3,
                 create_track: index < 3,
             })

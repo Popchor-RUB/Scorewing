@@ -11,7 +11,7 @@ import type {
   PracticeResult, PracticeSection, PresetId,
 } from "./model.ts";
 import { SoundPicker } from "./sound-picker.tsx";
-import { validTempoPercent } from "./model.ts";
+import { validBackgroundLevel, validTempoPercent } from "./model.ts";
 
 export interface PracticeViewProps {
   parts: PracticePart[];
@@ -76,6 +76,41 @@ function PracticeResults({ result }: { result: PracticeResult }) {
   </section>;
 }
 
+function BackgroundLevel({ value, inherited, disabled, label, index, onChange }: {
+  value: number | null | undefined;
+  inherited: number;
+  disabled: boolean;
+  label: string;
+  index: number;
+  onChange: (value: number | null) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const invalid = value != null && !validBackgroundLevel(value);
+  const level = value ?? inherited;
+  const display = draft ?? (validBackgroundLevel(level) ? String(level) : "");
+  return <Field className="practice-background-level" data-disabled={disabled} data-invalid={invalid}>
+    <FieldLabel className="sr-only" htmlFor={`background-level-${index}`}>Background level (dB) · {label}</FieldLabel>
+    <InputGroup className={value == null && draft === null ? "practice-background-level-inherited" : undefined}>
+      <InputGroupInput id={`background-level-${index}`} type="text" inputMode="decimal" value={display} disabled={disabled}
+        aria-invalid={invalid} aria-describedby={invalid ? `background-level-error-${index}` : undefined}
+        onFocus={(event) => event.target.select()}
+        onChange={(event) => {
+          const text = event.target.value;
+          const trimmed = text.trim();
+          setDraft(text);
+          if (!trimmed) {
+            onChange(null);
+            return;
+          }
+          onChange(/^-?(?:\d+\.?\d*|\.\d+)$/.test(trimmed) ? Number(trimmed) : NaN);
+        }}
+        onBlur={() => { if (!invalid) setDraft(null); }} />
+      <InputGroupAddon align="inline-end"><InputGroupText>dB</InputGroupText></InputGroupAddon>
+    </InputGroup>
+    {invalid && <FieldError id={`background-level-error-${index}`}>Level must be between −60 and 0 dB.</FieldError>}
+  </Field>;
+}
+
 export function PracticeView({
   parts, sections, options, defaults, onSetDefault, onSetLevelDefault, config, environment, checking, busy, rendering,
   result, onOptionsChange, onConfigChange, onBrowse, onDetect, onExport, onDebugExport,
@@ -96,20 +131,21 @@ export function PracticeView({
   const instrumentsDisabled = disabled || !rendererReady;
   const trackCount = options.parts.filter((part) => part.create_track).length;
   const rangeCount = Number(options.include_whole_song) + options.section_keys.length;
-  const backgroundInvalid = !Number.isFinite(options.background_reduction_db) || options.background_reduction_db < 0 || options.background_reduction_db > 60;
+  const backgroundLevel = -options.background_reduction_db;
+  const backgroundInvalid = !validBackgroundLevel(backgroundLevel);
   const metronomeInvalid = !Number.isFinite(options.metronome_db) || options.metronome_db < -60 || options.metronome_db > 0;
   const tempoInvalid = !validTempoPercent(options.tempo_percent);
   const mix = <div className="practice-mix-controls flex flex-col gap-5">
     <div><h3>Practice mix</h3><p className="flex justify-between muted"><span>Foreground</span><span>0 dB</span></p></div>
     <FieldGroup>
       <Field data-disabled={busy} data-invalid={backgroundInvalid}>
-        <FieldLabel id="background-reduction-label" htmlFor="background-reduction">Background reduction (dB)</FieldLabel>
-        <Input id="background-reduction" aria-labelledby="background-reduction-label" aria-invalid={backgroundInvalid} aria-describedby={backgroundInvalid ? "background-reduction-error" : undefined} type="number" min={0} max={60} step={1} disabled={busy}
-          value={Number.isFinite(options.background_reduction_db) ? options.background_reduction_db : ""}
-          onChange={(event) => { options.background_reduction_db = event.target.valueAsNumber; onOptionsChange(); }} />
-        {Number.isFinite(options.background_reduction_db) && options.background_reduction_db !== (defaults.background_reduction_db ?? 6) &&
-          <Button variant="ghost" size="sm" disabled={busy} aria-label="Set default background reduction" onClick={() => onSetLevelDefault("background_reduction_db")}>Set Default</Button>}
-        {backgroundInvalid && <FieldError id="background-reduction-error">Background reduction must be between 0 and 60 dB.</FieldError>}
+        <FieldLabel id="background-reduction-label" htmlFor="background-reduction">Background level (dB)</FieldLabel>
+        <Input id="background-reduction" aria-labelledby="background-reduction-label" aria-invalid={backgroundInvalid} aria-describedby={backgroundInvalid ? "background-reduction-error" : undefined} type="number" min={-60} max={0} step={1} disabled={busy}
+          value={Number.isFinite(backgroundLevel) ? backgroundLevel : ""}
+          onChange={(event) => { options.background_reduction_db = -event.target.valueAsNumber; onOptionsChange(); }} />
+        {!backgroundInvalid && options.background_reduction_db !== (defaults.background_reduction_db ?? 6) &&
+          <Button variant="ghost" size="sm" disabled={busy} aria-label="Set default background level" onClick={() => onSetLevelDefault("background_reduction_db")}>Set Default</Button>}
+        {backgroundInvalid && <FieldError id="background-reduction-error">Background level must be between −60 and 0 dB.</FieldError>}
       </Field>
       <Field orientation="horizontal" data-disabled={busy}><Checkbox id="practice-metronome" checked={options.metronome_enabled} disabled={busy}
         onCheckedChange={(value) => { options.metronome_enabled = value; onOptionsChange(); }} /><FieldLabel htmlFor="practice-metronome">Enable metronome</FieldLabel></Field>
@@ -188,7 +224,7 @@ export function PracticeView({
                       <SoundPicker id={`foreground_sound-${index}`} label="Foreground Instrument"
                           aria-label={`${label}, instrument ${index + 1}`}
                           presets={environment?.presets ?? []} value={setting.foreground_sound} isDisabled={instrumentsDisabled || !setting.create_track}
-                          defaultValue={defaults.foreground_sound} onSetDefault={(sound) => onSetDefault("foreground_sound", sound)}
+                          defaultValue={defaults.foreground_sound ?? part.existing_preset} onSetDefault={(sound) => onSetDefault("foreground_sound", sound)}
                           onChange={(value) => { setting.foreground_sound = value; onOptionsChange(); }} />
                     </div>
                     <div className="practice-sound-row">
@@ -197,7 +233,10 @@ export function PracticeView({
                       <SoundPicker id={`background_sound-${index}`} label="Background Instrument"
                           aria-label={`${label}, instrument ${index + 1}`}
                           presets={environment?.presets ?? []} value={setting.background_sound} isDisabled={instrumentsDisabled || !setting.include_in_background}
-                          defaultValue={defaults.background_sound} onSetDefault={(sound) => onSetDefault("background_sound", sound)}
+                          defaultValue={defaults.background_sound ?? part.existing_preset} onSetDefault={(sound) => onSetDefault("background_sound", sound)}
+                          trailingControl={<BackgroundLevel label={`${label}, instrument ${index + 1}`} index={index} value={setting.background_level_db}
+                            inherited={backgroundLevel} disabled={instrumentsDisabled || !setting.include_in_background}
+                            onChange={(value) => { setting.background_level_db = value; onOptionsChange(); }} />}
                           onChange={(value) => { setting.background_sound = value; onOptionsChange(); }} />
                     </div>
                   </section>;

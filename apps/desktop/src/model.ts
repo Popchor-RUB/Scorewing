@@ -5,7 +5,7 @@ export interface SplitLane {
   first_needed?: { measure: string; beat: string };
 }
 
-export interface SplitFallback extends SplitLane {
+export interface SplitFallback extends Pick<SplitLane, "voice" | "tone" | "fallback_voice"> {
   part_id: string;
 }
 export interface SplitStaffName {
@@ -319,8 +319,9 @@ export function operation(arrangement: Arrangement, parts: Part[]): Operation {
       throw new Error("Multi-staff or unsupported instruments cannot be split.");
     const fallbacks = selected.flatMap((part) =>
       part.split_plans[arrangement.mode].map((lane) => ({
-        ...lane,
         part_id: part.id,
+        voice: lane.voice,
+        tone: lane.tone,
         fallback_voice: fallbackVoice(arrangement, part.id, lane),
       })),
     );

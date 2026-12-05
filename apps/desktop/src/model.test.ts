@@ -74,6 +74,33 @@ test("split serializes every lane and retains explicit None per document and mod
   assert.equal(fallbackVoice(otherDocument, "P1", lanes[2]), "2");
 });
 
+test("split exports fallback selections without preview-only metadata in either mode", () => {
+  const lanes = [
+    { voice: "1", tone: 0, fallback_voice: "2", first_needed: { measure: "pickup", beat: "1" } },
+    { voice: "1", tone: 1, fallback_voice: "2", first_needed: { measure: "12", beat: "3½" } },
+    { voice: "2", tone: 0, fallback_voice: "1", first_needed: { measure: "14", beat: "2 1/11" } },
+  ];
+  const score: Part[] = [{ ...parts[0], split_plans: { chords: lanes, voices: [lanes[0], lanes[2]] } }];
+  const original = structuredClone(score);
+  for (const mode of ["chords", "voices"] as const) {
+    const state = newArrangement();
+    state.mode = mode;
+    state.selected.add("P1");
+    setFallbackVoice(state, "P1", lanes[0], null);
+    const request = operation(state, score);
+    assert.ok(request.kind === "split");
+    assert.deepEqual(request.fallbacks, mode === "chords" ? [
+      { part_id: "P1", voice: "1", tone: 0, fallback_voice: null },
+      { part_id: "P1", voice: "1", tone: 1, fallback_voice: "2" },
+      { part_id: "P1", voice: "2", tone: 0, fallback_voice: "1" },
+    ] : [
+      { part_id: "P1", voice: "1", tone: 0, fallback_voice: null },
+      { part_id: "P1", voice: "2", tone: 0, fallback_voice: "1" },
+    ]);
+  }
+  assert.deepEqual(score, original, "export leaves preview locations intact");
+});
+
 test("merge groups are disjoint, ordered, and require two parts", () => {
   const state = newArrangement();
   state.kind = "merge";

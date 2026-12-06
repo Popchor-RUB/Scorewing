@@ -1,6 +1,6 @@
 # ScoreWing design
 
-[scorewing.figcraft](scorewing.figcraft) is the single editable source of truth for the desktop UI. It contains all 63 screen/state frames on six pages, including foundations, dark and compact variants, MuseScore import, export destinations, and the update window. The update-window layers and embedded application icon were merged into the main document using the Figcraft MCP.
+[scorewing.figcraft](scorewing.figcraft) is the single editable source of truth for the desktop UI. It contains all 73 screen/state frames on six pages, including foundations, dark and compact variants, MuseScore import, export destinations, and the update window. The update-window layers and embedded application icon were merged into the main document using the Figcraft MCP.
 
 Open [the gallery](index.html) to browse every frame, or select an individual PNG below. `screens/` contains exports from the consolidated document: desktop frames at 1× and update-window frames at 2×. Frame numbers are unique across the document and prefix export filenames.
 
@@ -37,9 +37,20 @@ The background level design in frames 05, 07, 10–15, 21–23, and 59–63 is *
 
 - Label the global control **Background level (dB)**. Place a numeric dB field immediately to the right of each background sound picker. By default it shows and follows the current global level. Its muted background indicates inheritance; the field is still editable.
 - An override uses a white field in light mode and the standard editable field color in dark mode. It stays fixed even if the global value later matches it. Clear the field and leave it to restore the current global value.
-- **Set Default** is shown only when the selected sound differs from its role default. Editing the level alone does not show the button. When the button is hidden, the sound picker uses the freed space and the dB field stays immediately beside it.
+- The dB field stays immediately beside the background sound picker. Editing a level alone does not create an instrument-rule override or reveal **Reset instrument defaults**.
 - The global and per-instrument fields accept −60 to 0 dB. More negative values are quieter, and 0 dB means no reduction. For example, the former 6 dB reduction is shown as −6 dB at the same loudness. Use the override only when that instrument accompanies another track; the instrument’s foreground level is unchanged.
 - Unchecking **Include in background** disables the field and retains its override. Overrides survive tool switches while the score is open and reset when it is reopened.
+
+### Practice Tracks — Instrument Rules
+
+The interface in frames 64–73 and the corresponding Start and Practice Tracks updates are **approved and implemented**. The Practice Tracks workspaces and dialog backgrounds in frames 05, 07, 10–15, 21–23, and 59–63 reflect the same controls.
+
+- Open **Instrument Rules** from the top-right corner of the center **Instruments** section. At the minimum window size, it sits directly below **Mix & renderer**, aligned to the same width. Before opening a score, use **Practice Tracks** on Start and find **Instrument Rules** at the top right of the centered empty-state card. The dialog keeps its header, **Add rule** action, and footer visible while the rule list scrolls. Its shared list starts empty and applies to all scores.
+- Each card matches the displayed instrument row name. **Contains** searches for literal text and **Matches** compares the whole name; both ignore case and trim surrounding whitespace. **Regex matches** searches anywhere, ignores case, and accepts anchors for whole-name matches. Show each rule's matching row names, or a no-match message, when a score is open. When a score is closed, explain that opening one enables the preview.
+- In each card, **Practice sound**, **Background sound**, **Create practice track**, and **Include in background** are independent. The sound combobox offers **No change**, **Use MuseScore Sound**, and searchable MS Basic presets. The two checkbox selects offer **No change**, **On**, and **Off**. No change lets an earlier rule or the fallback supply the field. Keep the two permanent sound options available when the preset catalog cannot be loaded.
+- Run rules top to bottom. For each field, use the last matching rule that sets it. Reorder with the drag handle or the keyboard-accessible **Move up** and **Move down** buttons. Disable moves past the list ends. **Remove rule** removes it from the draft. **Cancel** discards all draft changes; **Save rules** applies them together. Return keyboard focus to **Instrument Rules** on dismissal.
+- Blank patterns, invalid regexes, and cards with no actions have inline errors and prevent saving. An unavailable saved preset is a warning: keep the choice and fall back to the score's MuseScore sound. Unset rule sound fields also use the compatible MuseScore sound. When none exists, leave the field unset and require a sound before exporting an enabled role. With no checkbox action, both roles start checked for visible instruments and unchecked for hidden instruments. The previous sound **Set Default** control and legacy global role sounds are superseded.
+- Saving refreshes fields that have not been edited manually in the open score. **Reset instrument defaults** appears in a manually edited row's heading and reapplies all four defaults without changing its level. Reopening the score applies the saved rules afresh.
 
 ### Practice Tracks — debug exports
 
@@ -60,7 +71,7 @@ The staff-matching revision in frames 06 and 52–57 is approved and implemented
 
 ## Behavioral notes and history
 
-The implemented November 6 start-page revision keeps a compact dashed dropzone fixed above Last opened scores, with no score-list subtitle. The current revision moves the primary shadcn Open score button inside the 96 px dropzone, beside the centered prompt “Drop a score here, or”. Omit the shortcut label beside the button while retaining the keyboard command. The button opens the native file picker; dropping one score opens it and dropping two versions compares them. The comparison hint remains underneath. Remove the empty start-page toolbar and keep the score section independently scrollable. Retain the configured Lucide DownloadIcon and FolderClosedIcon. Frame 01, its export, and the gallery show the implementation approved on November 6, 2026.
+The implemented November 6 start-page revision keeps a compact dashed dropzone fixed above Last opened scores, with no score-list subtitle. The primary shadcn Open score button sits inside the 96 px dropzone, beside the centered prompt “Drop a score here, or”. Omit the shortcut label beside the button while retaining the keyboard command. The button opens the native file picker; dropping one score opens it and dropping two versions compares them. The comparison hint remains underneath. Keep the score section independently scrollable and retain the configured Lucide DownloadIcon and FolderClosedIcon. Frame 01 shows the **Practice Tracks** entry point below the dropzone.
 
 - [Field audit and default shadcn controls — implemented](notes/shadcn-fields.md)
 - [Desktop design brief and invariants, including visibility groups and selection defaults](notes/desktop.md)
@@ -75,13 +86,13 @@ These notes preserve decisions and historical verification evidence; the editabl
 
 | Frame | Figcraft page | Layer ID | PNG | Scale | Current revision |
 | --- | --- | --- | --- | --- | --- |
-| 01 · Start | 01 · Desktop workspaces | `7` | [01-start.png](screens/01-start.png) | 1× | Open score inside 96 px dashed dropzone; explicit drop-or-click choice; no shortcut label · implemented |
+| 01 · Start | 01 · Desktop workspaces | `7` | [01-start.png](screens/01-start.png) | 1× | Practice Tracks entry below the score dropzone · implemented |
 | 02 · Tool chooser | 01 · Desktop workspaces | `47` | [02-tool-chooser.png](screens/02-tool-chooser.png) | 1× | — |
 | 03 · Split instruments | 01 · Desktop workspaces | `99` | [03-split.png](screens/03-split.png) | 1× | Editable export names with first-needed measure and beat · implemented |
 | 04 · Merge instruments | 01 · Desktop workspaces | `184` | [04-merge.png](screens/04-merge.png) | 1× | Visibility groups; single-line entries; inline statuses; fixed merge footer; default shadcn fields · implemented |
-| 05 · Practice Tracks | 01 · Desktop workspaces | `279` | [05-practice.png](screens/05-practice.png) | 1× | Per-instrument background level in negative dB; Set Default shown only for a changed sound · approved |
+| 05 · Practice Tracks | 01 · Desktop workspaces | `279` | [05-practice.png](screens/05-practice.png) | 1× | Instrument Rules at the top right of Instruments; reset in the edited Soprano row · implemented |
 | 06 · Choose score versions | 01 · Desktop workspaces | `423` | [06-diff.png](screens/06-diff.png) | 1× | Step 1: choose versions and continue to matching · approved |
-| 07 · Practice Tracks — Dark | 02 · Dark and compact | `485` | [07-practice-dark.png](screens/07-practice-dark.png) | 1× | Dark palette for inherited and overridden background levels · approved |
+| 07 · Practice Tracks — Dark | 02 · Dark and compact | `485` | [07-practice-dark.png](screens/07-practice-dark.png) | 1× | Instrument Rules at the top right of Instruments in dark mode · implemented |
 | 08 · Tool chooser — Dark | 02 · Dark and compact | `631` | [08-tool-chooser-dark.png](screens/08-tool-chooser-dark.png) | 1× | — |
 | 09 · Minimum window | 02 · Dark and compact | `683` | [09-split-compact.png](screens/09-split-compact.png) | 1× | Compact staff name, first-needed measure and beat, and source · implemented |
 | 10 · Export in progress — Rendering | 03 · Dialogs and feedback | `765` | [10-export-progress.png](screens/10-export-progress.png) | 1× | Background level fields behind the rendering dialog · approved |
@@ -89,7 +100,7 @@ These notes preserve decisions and historical verification evidence; the editabl
 | 12 · Renderer settings | 03 · Dialogs and feedback | `1083` | [12-renderer-settings.png](screens/12-renderer-settings.png) | 1× | Background level fields behind renderer settings · approved |
 | 13 · Sound search | 03 · Dialogs and feedback | `1254` | [13-sound-search.png](screens/13-sound-search.png) | 1× | Background level fields in the sound search workspace · approved |
 | 14 · Partial export | 03 · Dialogs and feedback | `1412` | [14-partial-export.png](screens/14-partial-export.png) | 1× | Background level fields behind the partial result · approved |
-| 15 · Practice Tracks — Minimum window | 02 · Dark and compact | `1570` | [15-practice-compact.png](screens/15-practice-compact.png) | 1× | Background level remains beside the sound picker at minimum width · approved |
+| 15 · Practice Tracks — Minimum window | 02 · Dark and compact | `1570` | [15-practice-compact.png](screens/15-practice-compact.png) | 1× | Instrument Rules sits below Mix & renderer · implemented |
 | 16 · Design foundations | 04 · Design foundations | `1690` | [16-foundations.png](screens/16-foundations.png) | 1× | Default shadcn fields · implemented |
 | 17 · MuseScore import — Split defaults | 01 · Desktop workspaces | `2255` | [17-musescore-split.png](screens/17-musescore-split.png) | 1× | MuseScore defaults and editable export names · implemented |
 | 18 · MuseScore import — Merge defaults | 01 · Desktop workspaces | `2368` | [18-musescore-merge.png](screens/18-musescore-merge.png) | 1× | Visibility groups; single-line entries; inline statuses; fixed merge footer; default shadcn fields · implemented |
@@ -138,3 +149,13 @@ These notes preserve decisions and historical verification evidence; the editabl
 | 61 · Practice export — Debug files (Dark) | 02 · Dark and compact | `6358` | [61-practice-debug-dark.png](screens/61-practice-debug-dark.png) | 1× | Background level fields in the dark debug workspace · approved |
 | 62 · Practice export — Debug files (Minimum window) | 02 · Dark and compact | `6530` | [62-practice-debug-compact.png](screens/62-practice-debug-compact.png) | 1× | Background level fields in the compact debug workspace · approved |
 | 63 · Export in progress — Preparation | 03 · Dialogs and feedback | `6717` | [63-export-preparation.png](screens/63-export-preparation.png) | 1× | Background level fields behind the preparation dialog · approved |
+| 64 · Instrument Rules | 03 · Dialogs and feedback | `7173` | [64-instrument-rules.png](screens/64-instrument-rules.png) | 1× | Shared editor with two matching rules and per-field precedence · implemented |
+| 65 · Instrument Rules — Dark | 02 · Dark and compact | `7344` | [65-instrument-rules-dark.png](screens/65-instrument-rules-dark.png) | 1× | Shared editor in dark mode · implemented |
+| 66 · Instrument Rules — Minimum window | 02 · Dark and compact | `7517` | [66-instrument-rules-compact.png](screens/66-instrument-rules-compact.png) | 1× | Scrollable rule list and fixed footer at 760 × 560 · implemented |
+| 67 · Practice Tracks — No score | 01 · Desktop workspaces | `8347` | [67-practice-no-score.png](screens/67-practice-no-score.png) | 1× | Instrument Rules at the top right of the centered empty-state card · implemented |
+| 68 · Instrument Rules — Empty | 03 · Dialogs and feedback | `8378` | [68-instrument-rules-empty.png](screens/68-instrument-rules-empty.png) | 1× | Empty shared list, Add rule, and preview hint · implemented |
+| 69 · Instrument Rules — Validation | 03 · Dialogs and feedback | `7663` | [69-instrument-rules-validation.png](screens/69-instrument-rules-validation.png) | 1× | Blocking validation, no-match preview, and non-blocking preset warning · implemented |
+| 70 · Instrument Rules — Sound choices | 03 · Dialogs and feedback | `7834` | [70-instrument-rules-sounds.png](screens/70-instrument-rules-sounds.png) | 1× | Searchable presets, No change, and Use MuseScore Sound · implemented |
+| 71 · Instrument Rules — Reordering | 03 · Dialogs and feedback | `8005` | [71-instrument-rules-reorder.png](screens/71-instrument-rules-reorder.png) | 1× | Dragging with an explicit drop position and visible move buttons · implemented |
+| 72 · Instrument Rules — Match operators | 03 · Dialogs and feedback | `8176` | [72-instrument-rules-match-types.png](screens/72-instrument-rules-match-types.png) | 1× | Contains, Matches, and Regex matches · implemented |
+| 73 · Instrument Rules — Checkbox actions | 03 · Dialogs and feedback | `9093` | [73-instrument-rules-checkbox-actions.png](screens/73-instrument-rules-checkbox-actions.png) | 1× | No change, On, and Off in a checkbox default select · implemented |

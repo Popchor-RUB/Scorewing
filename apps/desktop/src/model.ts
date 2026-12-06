@@ -1,3 +1,5 @@
+import { resolveInstrumentDefaults, type InstrumentRule } from "./instrument-rules.ts";
+
 export interface SplitLane {
   voice: string;
   tone: number;
@@ -108,8 +110,7 @@ export interface PracticeOptions {
   metronome_enabled: boolean;
   metronome_db: number;
 }
-export type PracticeDefaults = Partial<Pick<PracticePartOptions, "foreground_sound" | "background_sound"> &
-  Pick<PracticeOptions, "background_reduction_db" | "metronome_enabled" | "metronome_db" | "tempo_percent">>;
+export type PracticeDefaults = Partial<Pick<PracticeOptions, "background_reduction_db" | "metronome_enabled" | "metronome_db" | "tempo_percent">>;
 export interface PracticeConfig { executable: string | null; soundfont: string | null }
 export interface PracticeEnvironment extends PracticeConfig {
   version: string | null;
@@ -134,15 +135,16 @@ export interface PracticeConflict {
   clear_error: string | null;
 }
 
-export function newPractice(parts: PracticePart[], defaults: PracticeDefaults = {}, sections: PracticeSection[] = []): PracticeOptions {
+export function newPractice(
+  parts: PracticePart[], defaults: PracticeDefaults = {}, sections: PracticeSection[] = [],
+  rules: InstrumentRule[] = [], presets?: readonly SoundPreset[],
+): PracticeOptions {
   return {
     include_whole_song: true,
     section_keys: sections.map((section) => section.key),
     tempo_percent: defaults.tempo_percent ?? 100,
     parts: parts.map((part) => ({
-      key: part.key, foreground_sound: defaults.foreground_sound ?? part.existing_preset,
-      background_sound: defaults.background_sound ?? part.existing_preset,
-      include_in_background: part.visible, create_track: part.visible,
+      key: part.key, ...resolveInstrumentDefaults(part, rules, presets),
     })),
     background_reduction_db: defaults.background_reduction_db ?? 6,
     metronome_enabled: defaults.metronome_enabled ?? false,

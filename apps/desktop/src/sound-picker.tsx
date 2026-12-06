@@ -1,5 +1,4 @@
 import { Fragment, useId, useRef, useState, type ReactNode } from "react";
-import { Button } from "./components/ui/button.tsx";
 import { Field, FieldError, FieldGroup, FieldLabel } from "./components/ui/field.tsx";
 import { Combobox, ComboboxCollection, ComboboxContent, ComboboxEmpty, ComboboxGroup, ComboboxInput, ComboboxItem, ComboboxLabel, ComboboxList, ComboboxSeparator } from "./components/ui/combobox.tsx";
 import type { PresetId, SoundPreset } from "./model";
@@ -15,12 +14,10 @@ export interface SoundPickerProps {
   value: PresetId | null;
   onChange: (value: PresetId | null) => void;
   isDisabled?: boolean;
-  defaultValue?: PresetId | null;
-  onSetDefault?: (sound: PresetId) => void;
   trailingControl?: ReactNode;
 }
 
-export function SoundPicker({ id, label, "aria-label": accessibleLabel, presets, value, onChange, isDisabled, defaultValue, onSetDefault, trailingControl }: SoundPickerProps) {
+export function SoundPicker({ id, label, "aria-label": accessibleLabel, presets, value, onChange, isDisabled, trailingControl }: SoundPickerProps) {
   const generatedId = useId();
   const inputId = id ?? generatedId;
   const { recent, remember } = useRecentSounds();
@@ -46,7 +43,7 @@ export function SoundPicker({ id, label, "aria-label": accessibleLabel, presets,
     const preset = presets.find((entry) => soundKey(entry) === next);
     if (!preset) return;
     remember(preset);
-    onChange({ bank: preset.bank, program: preset.program });
+    if (next !== key) onChange({ bank: preset.bank, program: preset.program });
     setQuery(null);
     setOpen(false);
   }
@@ -82,9 +79,6 @@ export function SoundPicker({ id, label, "aria-label": accessibleLabel, presets,
         </Combobox>
       </Field>
       {trailingControl}
-      {onSetDefault && selected && (!defaultValue || key !== soundKey(defaultValue)) &&
-        <Button variant="ghost" size="sm" disabled={isDisabled} aria-label={`Set default ${label.toLocaleLowerCase()}`}
-          onClick={() => onSetDefault({ bank: selected.bank, program: selected.program })}>Set Default</Button>}
     </div>
     {invalid && <FieldError id={`${inputId}-error`}>This sound is unavailable in the current catalog. Choose another instrument.</FieldError>}
   </FieldGroup>;

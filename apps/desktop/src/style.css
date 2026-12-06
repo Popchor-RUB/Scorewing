@@ -172,7 +172,14 @@ label { cursor: pointer; }
 .score-heading > .button { margin-left: auto; }
 .file-icon { color: var(--muted-foreground); font-size: 18px; }
 .workspace, .editor, .score-workspace { display: flex; flex: 1; min-height: 0; min-width: 0; flex-direction: column; }
-.empty { display: flex; flex: 1; min-height: 0; flex-direction: column; gap: 32px; width: min(696px, calc(100% - 64px)); margin: 60px auto 30px; }
+.empty { display: flex; flex: 1; min-height: 0; flex-direction: column; gap: 14px; width: min(696px, calc(100% - 64px)); margin: 60px auto 30px; }
+.practice-launcher { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; font-size: 12px; }
+.practice-empty-workspace { display: grid; flex: 1; place-items: center; padding: 24px; overflow: auto; }
+.practice-empty-card { position: relative; width: min(668px, 100%); display: grid; justify-items: center; gap: 12px; padding: 26px 24px 20px; border: 1px solid var(--border); border-radius: 10px; background: var(--muted); text-align: center; }
+.practice-empty-card > [data-action="instrument-rules"] { position: absolute; top: 16px; right: 20px; }
+.practice-empty-icon { display: grid; place-items: center; width: 40px; height: 40px; margin-bottom: 4px; border-radius: 9px; background: var(--accent); color: var(--primary); }
+.practice-empty-card h2 { font-size: 20px; }
+.practice-empty-card > p:last-child { margin-top: 4px; font-size: 12px; }
 .recent-scores > header { margin-bottom: 20px; }
 .recent-scores h1 { font-size: 20px; }
 .recent-scores-status { padding: 20px 0; display: grid; gap: 12px; justify-items: start; }
@@ -286,20 +293,24 @@ label { cursor: pointer; }
 .dialog-close { position: absolute; top: 12px; right: 12px; }
 .practice-layout { grid-template-columns: minmax(160px, 18fr) minmax(300px, 51fr) minmax(280px, 31fr); }
 .practice-part { border-bottom: 1px solid var(--border); padding: 10px 20px; display: grid; gap: 6px; }
-.practice-part-heading { font-size: 12px; }
-.practice-instruments-header { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
-.practice-instruments-header > p { grid-column: 1 / -1; }
+.practice-part-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.practice-part-heading { font-size: 12px; overflow-wrap: anywhere; }
+.practice-part-reset.button[data-variant="ghost"] { margin-block: -5px; color: var(--primary); font-size: 11px; }
+.practice-part-reset.button > [data-icon] { width: 12px; height: 12px; }
+.practice-instruments-header { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px 12px; padding: 11px 20px 10px; }
+.practice-instruments-actions { display: grid; gap: 8px; }
+.practice-instruments-actions > .button { justify-content: flex-start; }
+.practice-track-count { font-size: 11px; }
+.practice-instruments-explanation { grid-column: 1 / -1; }
 .practice-sound-row { display: grid; grid-template-columns: minmax(150px, 180px) minmax(0, 1fr); align-items: center; gap: 12px; }
 .practice-sound-row > .checkbox-row { align-items: center; }
 .practice-sound-row > .checkbox-row > .checkbox { margin-top: 0; }
 .practice-sound-row .sound-picker > div { flex-wrap: nowrap; align-items: center; }
-.practice-sound-row .sound-picker > div > .button { font-size: 11px; padding-inline: 7px; }
 .practice-background-level { width: 76px; flex: none; }
 .practice-background-level-inherited { background: var(--muted); }
 .practice-progress-bar, .update-download-progress { width: 100%; }
 .practice-mix-controls { display: grid; gap: 20px; }
 .practice-environment { display: grid; gap: 12px; padding-top: 24px; border-top: 1px solid var(--border); font-size: 12px; }
-.practice-compact-settings { display: none; }
 .path-row { display: flex; gap: 8px; align-items: end; }
 .sound-picker { min-width: 0; }
 .practice-results { padding: 16px 20px; border-bottom: 1px solid var(--border); display: grid; gap: 12px; }
@@ -362,9 +373,10 @@ progress { width: 100%; height: 8px; accent-color: var(--primary); }
   .options-pane > .pane-body { padding: 16px 14px; }
   .practice-layout { grid-template-columns: 165px minmax(0, 1fr); }
   .practice-layout > .practice-mix { display: none; }
-  .practice-compact-settings { display: inline-flex; }
-  .practice-instruments-header > .muted:not(p) { display: none; }
-  .practice-instruments-header > .practice-compact-settings { grid-column: 2; grid-row: 1; }
+  .practice-instruments-header { grid-template-columns: minmax(0, 1fr) 180px; }
+  .practice-track-count { display: none; }
+  .practice-instruments-actions { grid-column: 2; grid-row: 1 / 3; align-self: start; }
+  .practice-instruments-explanation { grid-column: 1; grid-row: 2; }
   .practice-part { padding: 10px 16px; }
   .practice-mix-sheet { width: min(400px, calc(100vw - 48px)); left: auto; right: 0; top: 0; height: 100dvh; max-height: 100dvh; transform: none; border-radius: 0; }
   .practice-mix-sheet { overflow: hidden; }

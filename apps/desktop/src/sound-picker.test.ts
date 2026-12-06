@@ -31,7 +31,6 @@ test("instrument picker supports search, keyboard selection, recents, and persis
   browser.document.body.append(container);
   const root = createRoot(container as unknown as HTMLElement);
   const commits: Array<PresetId | null> = [];
-  const defaults: PresetId[] = [];
   try {
     const { SoundPicker, RecentSoundsProvider } = await server.ssrLoadModule("/src/sound-picker.tsx");
     const { RECENT_SOUNDS_KEY } = await server.ssrLoadModule("/src/recent-sounds.ts");
@@ -39,8 +38,7 @@ test("instrument picker supports search, keyboard selection, recents, and persis
       const [value, setValue] = useState<PresetId | null>(presets[0]);
       return createElement(RecentSoundsProvider, null,
         createElement(SoundPicker, { label: "Foreground sound", presets: catalog, value, isDisabled: disabled,
-          onChange: (next: PresetId | null) => { commits.push(next); setValue(next); },
-          onSetDefault: (next: PresetId) => defaults.push(next) }),
+           onChange: (next: PresetId | null) => { commits.push(next); setValue(next); } }),
         createElement(SoundPicker, { label: "Background sound", presets: catalog, value: null, onChange: () => {} }));
     }
     const render = async (props = {}) => act(async () => root.render(createElement(Harness, props)));
@@ -68,9 +66,6 @@ test("instrument picker supports search, keyboard selection, recents, and persis
     assert.equal(input().getAttribute("data-slot"), "input-group-control");
     assert.ok(container.querySelector('[data-slot="input-group"] > [data-slot="input-group-addon"] button svg'), "standard combobox composes an editable input and trailing chevron with InputGroup");
     assert.ok(container.querySelector('button[aria-label="Show suggestions"]'), "the suggestion trigger has an accessible name");
-    assert.equal(defaults.length, 0, "choosing a sound does not implicitly change its default");
-    await act(async () => { (container.querySelector('[aria-label="Set default foreground sound"]') as unknown as HTMLElement).click(); });
-    assert.deepEqual(defaults, [{ bank: 0, program: 0 }], "Set Default explicitly saves the selected sound");
     assert.equal(container.querySelector('[aria-label="Clear foreground sound"]'), null);
     await focus();
     assert.equal(options().length, presets.length, "focus shows the full catalog with an existing selection");
@@ -154,10 +149,6 @@ test("instrument picker supports search, keyboard selection, recents, and persis
     await render({ disabled: true });
     assert.equal(input().disabled, true);
     assert.ok(container.querySelector('button[aria-label="Show suggestions"]')!.hasAttribute("disabled"), "disabled picker also disables its trigger");
-    assert.ok(container.querySelector('[aria-label="Set default foreground sound"]')!.hasAttribute("disabled"), "disabled picker cannot set a default");
-    const defaultsBeforeDisabledClick = defaults.length;
-    await act(async () => { (container.querySelector('[aria-label="Set default foreground sound"]') as unknown as HTMLElement).click(); });
-    assert.equal(defaults.length, defaultsBeforeDisabledClick);
     await render({ catalog: [] });
     assert.match(container.textContent!, /This sound is unavailable in the current catalog. Choose another instrument\./);
     assert.equal(input().getAttribute("aria-invalid"), "true");

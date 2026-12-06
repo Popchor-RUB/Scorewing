@@ -51,6 +51,8 @@ Score names, paths, voices, rehearsal ranges, and export counts are illustrative
 
 Status: updated in the existing Figcraft source and affected exports; approved for implementation on November 6, 2026. This revision supersedes earlier visibility/default statements where they differ.
 
+Practice sound **Set Default** actions were replaced by [Instrument Rules](../README.md#practice-tracks--instrument-rules). Visibility remains the fallback for checkboxes.
+
 - Split and Merge group their left source lists, and Practice groups its middle instrument table, under Visible instruments followed by Hidden instruments. Both sections are always expanded, empty sections are omitted, and source-score order is preserved within each group. Grouping must preserve original metadata indices and instrument identity.
 - Remove the per-entry Hidden in score and Hidden in source labels. Group headings convey source visibility. Retain multi-staff eligibility explanations and disabled, unchecked Split/Merge controls.
 - On a newly opened score, Split checks every eligible visible instrument for every supported source format; hidden instruments start unchecked. Merge starts with every instrument unchecked. Practice checks both foreground track creation and background inclusion for visible instruments; both start unchecked for hidden instruments.

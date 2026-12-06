@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { ListFilterIcon, RotateCcwIcon, SlidersHorizontalIcon } from "lucide-react";
 import { Button } from "./components/ui/button.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -8,17 +9,23 @@ import { Field, FieldError, FieldGroup, FieldLabel } from "./components/ui/field
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "./components/ui/dialog.tsx";
 import type {
   PracticeConfig, PracticeDefaults, PracticeEnvironment, PracticeOptions, PracticePart,
-  PracticeResult, PracticeSection, PresetId,
+  PracticeResult, PracticeSection,
 } from "./model.ts";
 import { SoundPicker } from "./sound-picker.tsx";
 import { validBackgroundLevel, validTempoPercent } from "./model.ts";
+import { instrumentName, type InstrumentDefaults } from "./instrument-rules.ts";
+
+export type InstrumentChange = Partial<InstrumentDefaults>;
 
 export interface PracticeViewProps {
   parts: PracticePart[];
   sections: PracticeSection[];
   options: PracticeOptions;
   defaults: PracticeDefaults;
-  onSetDefault: (mode: "foreground_sound" | "background_sound", sound: PresetId) => void;
+  instrumentOverrides?: ReadonlyMap<string, InstrumentChange>;
+  onOpenRules: () => void;
+  onInstrumentChange: (index: number, change: InstrumentChange) => void;
+  onInstrumentReset: (index: number) => void;
   onSetLevelDefault: (field: "background_reduction_db" | "metronome_db") => void;
   config: PracticeConfig;
   environment: PracticeEnvironment | null;
@@ -111,8 +118,15 @@ function BackgroundLevel({ value, inherited, disabled, label, index, onChange }:
   </Field>;
 }
 
+export function InstrumentRulesButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
+  return <Button variant="outline" data-action="instrument-rules" disabled={disabled} onClick={onClick}>
+    <ListFilterIcon data-icon="inline-start" /> Instrument Rules
+  </Button>;
+}
+
 export function PracticeView({
-  parts, sections, options, defaults, onSetDefault, onSetLevelDefault, config, environment, checking, busy, rendering,
+  parts, sections, options, defaults, instrumentOverrides, onOpenRules, onInstrumentChange, onInstrumentReset,
+  onSetLevelDefault, config, environment, checking, busy, rendering,
   result, onOptionsChange, onConfigChange, onBrowse, onDetect, onExport, onDebugExport,
 }: PracticeViewProps) {
   const [compact, setCompact] = useState(() => window.matchMedia("(max-width: 900px)").matches);
@@ -200,10 +214,17 @@ export function PracticeView({
           </div>
         </section>
 
-        <section className="workspace-pane instruments-pane" aria-label="Practice instruments" aria-disabled={instrumentsDisabled}>
-          <header className="pane-header practice-instruments-header"><h2>Instruments</h2><span className="muted">{trackCount} tracks enabled</span>
-            {compact && <Button ref={mixButton} className="practice-compact-settings" variant="outline" disabled={busy} onClick={() => setMixOpen(true)}>Mix &amp; renderer</Button>}
-            <p className="muted practice-instruments-explanation">Check Create practice track for one MP3 per selected range.<br />Background instruments accompany the other tracks.</p>
+        <section className="workspace-pane instruments-pane" aria-label="Practice instruments">
+          <header className="pane-header practice-instruments-header">
+            <h2>Instruments</h2>
+            <span className="muted practice-track-count">{trackCount} tracks enabled</span>
+            <div className="practice-instruments-actions">
+              {compact && <Button ref={mixButton} className="practice-compact-settings" variant="outline" disabled={busy} onClick={() => setMixOpen(true)}>
+                <SlidersHorizontalIcon data-icon="inline-start" /> Mix &amp; renderer
+              </Button>}
+              <InstrumentRulesButton disabled={busy} onClick={onOpenRules} />
+            </div>
+            <p className="muted practice-instruments-explanation">Check Create practice track for one MP3 per selected range.<br />Muted dB fields follow the global background level. Clear an override to reset.</p>
           </header>
           <div className="pane-body practice-parts">
             {[true, false].map((visible) => {
@@ -213,31 +234,39 @@ export function PracticeView({
                 <h3 className="instrument-visibility-heading" id={groupId}>{visible ? "Visible instruments" : "Hidden instruments"}</h3>
                 {group.map(({ part, index }) => {
                   const setting = options.parts[index];
-                  const label = part.name || "Unnamed instrument";
-                  return <section className="practice-part" key={part.key} role="group" aria-labelledby={`practice-part-${index}`}>
-                    <h4 className="practice-part-heading" id={`practice-part-${index}`}>{label}</h4>
+                   const label = instrumentName(part);
+                   return <section className="practice-part" key={part.key} role="group" aria-labelledby={`practice-part-${index}`}>
+                     <div className="practice-part-header">
+                       <h4 className="practice-part-heading" id={`practice-part-${index}`} tabIndex={-1}>{label}</h4>
+                       {instrumentOverrides?.has(part.key) && <Button className="practice-part-reset" variant="ghost" size="sm" disabled={busy}
+                         aria-label={`Reset instrument defaults · ${label}, instrument ${index + 1}`}
+                         onClick={(event) => {
+                           event.currentTarget.parentElement?.querySelector("h4")?.focus();
+                           onInstrumentReset(index);
+                         }}>
+                         <RotateCcwIcon data-icon="inline-start" /> Reset instrument defaults
+                       </Button>}
+                     </div>
                     <div className="practice-sound-row">
                       <label className="checkbox-row practice-track-choice" data-practice-index={index} data-practice-field="create_track">
-                        <Checkbox checked={setting.create_track} disabled={instrumentsDisabled} onCheckedChange={(value) => { setting.create_track = value; onOptionsChange(); }} />
+                         <Checkbox checked={setting.create_track} disabled={instrumentsDisabled} onCheckedChange={(value) => onInstrumentChange(index, { create_track: value })} />
                         Create practice track<span className="sr-only"> · {label}</span>
                       </label>
                       <SoundPicker id={`foreground_sound-${index}`} label="Foreground Instrument"
                           aria-label={`${label}, instrument ${index + 1}`}
                           presets={environment?.presets ?? []} value={setting.foreground_sound} isDisabled={instrumentsDisabled || !setting.create_track}
-                          defaultValue={defaults.foreground_sound ?? part.existing_preset} onSetDefault={(sound) => onSetDefault("foreground_sound", sound)}
-                          onChange={(value) => { setting.foreground_sound = value; onOptionsChange(); }} />
+                           onChange={(value) => onInstrumentChange(index, { foreground_sound: value })} />
                     </div>
                     <div className="practice-sound-row">
                       <label className="checkbox-row" data-practice-index={index} data-practice-field="include_in_background"><Checkbox checked={setting.include_in_background} disabled={instrumentsDisabled}
-                        onCheckedChange={(value) => { setting.include_in_background = value; onOptionsChange(); }} />Include in background<span className="sr-only"> · {label}</span></label>
+                         onCheckedChange={(value) => onInstrumentChange(index, { include_in_background: value })} />Include in background<span className="sr-only"> · {label}</span></label>
                       <SoundPicker id={`background_sound-${index}`} label="Background Instrument"
                           aria-label={`${label}, instrument ${index + 1}`}
                           presets={environment?.presets ?? []} value={setting.background_sound} isDisabled={instrumentsDisabled || !setting.include_in_background}
-                          defaultValue={defaults.background_sound ?? part.existing_preset} onSetDefault={(sound) => onSetDefault("background_sound", sound)}
                           trailingControl={<BackgroundLevel label={`${label}, instrument ${index + 1}`} index={index} value={setting.background_level_db}
                             inherited={backgroundLevel} disabled={instrumentsDisabled || !setting.include_in_background}
                             onChange={(value) => { setting.background_level_db = value; onOptionsChange(); }} />}
-                          onChange={(value) => { setting.background_sound = value; onOptionsChange(); }} />
+                           onChange={(value) => onInstrumentChange(index, { background_sound: value })} />
                     </div>
                   </section>;
                 })}

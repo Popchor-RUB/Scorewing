@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { Button } from "./components/ui/button.tsx";
-import { DownloadIcon } from "lucide-react";
+import { DownloadIcon, Music2Icon } from "lucide-react";
 import { SplitWorkspace } from "./split-workspace.tsx";
 import { MergeWorkspace } from "./merge-workspace.tsx";
 import { DiffWorkspace } from "./diff-workspace.tsx";
@@ -16,7 +16,9 @@ import {
   type PracticeEnvironment, type PracticeOptions, type PracticeProgress, type PracticeResult,
   type PracticeConflict, type PracticeOutputChoice,
 } from "./model.ts";
-import { PracticeView } from "./practice-view.tsx";
+import { InstrumentRulesButton, PracticeView, type InstrumentChange } from "./practice-view.tsx";
+import { InstrumentRulesDialog } from "./instrument-rules-dialog.tsx";
+import { readInstrumentRules, resolveInstrumentDefaults, saveInstrumentRules, type InstrumentRule } from "./instrument-rules.ts";
 import { PracticeExportModal } from "./practice-export-modal.tsx";
 import { PracticeConflictModal } from "./practice-conflict-modal.tsx";
 import { RecentSoundsProvider } from "./sound-picker.tsx";
@@ -32,6 +34,7 @@ interface ScoreSession {
   older?: Inspection;
   arrangement: Arrangement;
   practice?: PracticeOptions;
+  instrumentOverrides?: Map<string, InstrumentChange>;
   progress?: PracticeProgress;
   result?: PracticeResult;
   warnings?: string[];
@@ -47,7 +50,7 @@ const modes = [
 export function mountApp(container: HTMLElement): () => void {
   const root = createRoot(container);
   let current: ScoreSession | null = null;
-  let focusTarget: "configuration" | Arrangement["kind"] | null = null;
+  let focusTarget: "configuration" | "practice-launcher" | Arrangement["kind"] | null = null;
   let fileBusy = false;
   let exporting = false;
   let installing = false;
@@ -64,9 +67,12 @@ export function mountApp(container: HTMLElement): () => void {
   const preparedScores = new WeakSet<Inspection>();
   let pairError = "";
   let matching = false;
+  let practiceWithoutScore = false;
+  let instrumentRulesOpen = false;
   let staffPairs: StaffPair[] | null = null;
   const config: PracticeConfig = { executable: null, soundfont: null };
   const practiceDefaults = readPracticeDefaults();
+  let instrumentRules = readInstrumentRules();
   let recentScores = readRecentScores();
   let environment: PracticeEnvironment | null = null;
   let checking = false;
@@ -75,9 +81,40 @@ export function mountApp(container: HTMLElement): () => void {
   let environmentRequest = 0;
   const unlisteners: UnlistenFn[] = [];
   const busy = () => fileBusy || exporting || installing;
+  const soundCatalog = () => environment?.error ? undefined : environment?.presets;
+
+  function initialPractice(score: Inspection) {
+    if (score.format !== "musescore") return;
+    return newPractice(score.practice_parts ?? [], practiceDefaults, score.practice_sections ?? [], instrumentRules, soundCatalog());
+  }
+  function applyInstrumentDefaults(session: ScoreSession) {
+    const parts = session.document.practice_parts;
+    if (!session.practice || !parts) return;
+    for (const [index, part] of parts.entries()) {
+      Object.assign(session.practice.parts[index], resolveInstrumentDefaults(part, instrumentRules, soundCatalog()),
+        session.instrumentOverrides?.get(part.key));
+    }
+  }
+  function openInstrumentRules() {
+    if (busy() || pendingPair || disposed) return;
+    instrumentRulesOpen = true;
+    render();
+    if (!environment && !checking) void refreshEnvironment();
+  }
+  function closeInstrumentRules() {
+    instrumentRulesOpen = false;
+    render();
+    requestAnimationFrame(() => container.querySelector<HTMLElement>('[data-action="instrument-rules"]')?.focus());
+  }
+  function commitInstrumentRules(rules: InstrumentRule[]) {
+    saveInstrumentRules(rules);
+    instrumentRules = rules;
+    if (current) applyInstrumentDefaults(current);
+    closeInstrumentRules();
+  }
 
   async function installUpdate() {
-    if (disposed || busy() || current || pendingPair || checking)
+    if (disposed || busy() || current || pendingPair || checking || instrumentRulesOpen)
       throw new Error("Close your score and wait for current work to finish before installing.");
     installing = true;
     render();
@@ -101,7 +138,10 @@ export function mountApp(container: HTMLElement): () => void {
     render();
     try {
       const detected = await invoke<PracticeEnvironment>("practice_environment", { config: { ...config } });
-      if (!disposed && request === environmentRequest) environment = detected;
+      if (!disposed && request === environmentRequest) {
+        environment = detected;
+        if (current && !detected.error) applyInstrumentDefaults(current);
+      }
     } catch (error) {
       if (!disposed && request === environmentRequest)
         environment = { ...config, version: null, presets: [], error: String(error) };
@@ -285,10 +325,13 @@ export function mountApp(container: HTMLElement): () => void {
       if (disposed) return;
       const arrangement = newArrangement();
       if (candidate.format === "musescore") arrangement.kind = "practice";
+      const startPractice = practiceWithoutScore && candidate.format === "musescore";
       current = {
-        document: candidate, stage: "selection", arrangement,
-        practice: candidate.format === "musescore" ? newPractice(candidate.practice_parts ?? [], practiceDefaults, candidate.practice_sections ?? []) : undefined,
+        document: candidate, stage: startPractice ? "configuration" : "selection", arrangement,
+        practice: initialPractice(candidate),
       };
+      practiceWithoutScore = false;
+      if (startPractice) focusTarget = "configuration";
       matching = false;
       staffPairs = null;
       completedExport = null;
@@ -308,7 +351,7 @@ export function mountApp(container: HTMLElement): () => void {
   }
 
   async function openScore(paths?: string[]) {
-    if (disposed) return;
+    if (disposed || instrumentRulesOpen) return;
     if (busy() || (pendingPair && (!matching || releasedPairIds.size))) { notify("Finish the current operation before opening another score.", true); return; }
     fileBusy = true;
     render();
@@ -328,7 +371,7 @@ export function mountApp(container: HTMLElement): () => void {
   }
 
   async function closeScore() {
-    if (busy() || pendingPair || !current || disposed) return;
+    if (busy() || pendingPair || !current || disposed || instrumentRulesOpen) return;
     fileBusy = true;
     render();
     try {
@@ -388,7 +431,8 @@ export function mountApp(container: HTMLElement): () => void {
     session.document = score;
     session.arrangement = newArrangement();
     session.arrangement.kind = "diff";
-    session.practice = score.format === "musescore" ? newPractice(score.practice_parts ?? [], practiceDefaults, score.practice_sections ?? []) : undefined;
+    session.practice = initialPractice(score);
+    session.instrumentOverrides = undefined;
     session.result = undefined;
     session.progress = undefined;
     session.warnings = undefined;
@@ -533,7 +577,8 @@ export function mountApp(container: HTMLElement): () => void {
     const session = current;
     const score = session?.document;
     const museScore = score?.format === "musescore";
-    const openEnabled = !busy() && (!pendingPair || (matching && releasedPairIds.size === 0));
+    const emptyPractice = practiceWithoutScore && !session && !matching;
+    const openEnabled = !busy() && !instrumentRulesOpen && (!pendingPair || (matching && releasedPairIds.size === 0));
     const closeEnabled = openEnabled && !pendingPair && !!session;
     const menuState = `${openEnabled}:${closeEnabled}`;
     if (isTauri() && menuState !== fileMenuState) {
@@ -550,16 +595,22 @@ export function mountApp(container: HTMLElement): () => void {
     const count = museScore && (!configured || session.arrangement.kind === "practice") ? (score!.practice_parts?.length ?? score!.parts.length) : (score?.parts.length ?? 0);
     const warnings = [...new Set([...(score?.warnings ?? []), ...(session?.warnings ?? [])])];
     root.render(<RecentSoundsProvider><div className="app-shell">
-      {(session || matching) && <header className="app-header">
-        {configured || matching ? <div className="tool-heading">
-          <Button variant="ghost" data-action="back-to-modes" disabled={busy()} onClick={pendingPair ? () => void cancelPair(true) : backToModes}><span aria-hidden="true">←</span> All tools</Button>
+      {(session || matching || emptyPractice) && <header className="app-header">
+        {configured || matching || emptyPractice ? <div className="tool-heading">
+          {emptyPractice ? <Button variant="ghost" disabled={busy()} onClick={() => {
+            practiceWithoutScore = false;
+            focusTarget = "practice-launcher";
+            render();
+          }}><span aria-hidden="true">←</span> Back</Button>
+          : <Button variant="ghost" data-action="back-to-modes" disabled={busy()} onClick={pendingPair ? () => void cancelPair(true) : backToModes}><span aria-hidden="true">←</span> All tools</Button>}
           <span className="toolbar-separator" aria-hidden="true" />
+          {emptyPractice && <Music2Icon aria-hidden="true" size={18} />}
           <h2 id="mode-config-heading" tabIndex={-1}
-            ref={(node) => { if (node && focusTarget === "configuration") { focusTarget = null; node.focus(); } }}>{matching || tool?.kind === "diff" ? "Compare score versions" : tool?.title}</h2>
+            ref={(node) => { if (node && focusTarget === "configuration") { focusTarget = null; node.focus(); } }}>{emptyPractice ? "Practice Tracks" : matching || tool?.kind === "diff" ? "Compare score versions" : tool?.title}</h2>
         </div> : <h1>Choose a tool</h1>}
         <Button variant="outline" data-action="open" disabled={!openEnabled} onClick={() => void openScore()}><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3 6h6l2 3h10v12H3Z M3 6V3h6l2 3h10v3" /></svg> Open score</Button>
       </header>}
-      <UpdateControl checkRequest={updateCheckRequest} canInstall={!session && !pendingPair && !busy() && !checking} onInstall={installUpdate} onDownload={() => { installedUpdate = false; }} />
+      <UpdateControl checkRequest={updateCheckRequest} canInstall={!session && !pendingPair && !busy() && !checking && !instrumentRulesOpen} onInstall={installUpdate} onDownload={() => { installedUpdate = false; }} />
       {session && !matching && <div className="score-heading">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true" className="file-icon"><path d="M14 2H5v20h14V7z M14 2v5h5 M8 12h8 M8 16h8" /></svg><strong title={score!.path}>{score!.name}</strong>
         <span className="muted">{count} {count === 1 ? "instrument" : "instruments"}</span>
@@ -569,12 +620,29 @@ export function mountApp(container: HTMLElement): () => void {
         {matching && older && newer ? <DiffMatcher older={older} newer={newer}
           pairs={staffPairs ?? []} busy={busy()} closing={releasedPairIds.size > 0} onChange={(pairs) => { staffPairs = pairs; render(); }}
           onBack={() => { matching = false; pairError = ""; render(); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-action="compare-diff"], [data-action="export"]')?.focus()); }} onExport={() => void exportDiff()} />
-        : !session ? <div className="empty">
+        : emptyPractice ? <div className="practice-empty-workspace">
+          <section className="practice-empty-card" aria-labelledby="practice-empty-heading">
+            <InstrumentRulesButton disabled={busy() || !!pendingPair} onClick={openInstrumentRules} />
+            <span className="practice-empty-icon" aria-hidden="true"><Music2Icon size={18} /></span>
+            <h2 id="practice-empty-heading">Open a MuseScore score</h2>
+            <p className="muted">Open an .mscz or .mscx file to create practice tracks.</p>
+            <Button disabled={!openEnabled} onClick={() => void openScore()}>Open score</Button>
+            <p className="muted">You can set instrument defaults before opening a score.</p>
+          </section>
+        </div> : !session ? <div className="empty">
           <div className="drop-hint">
             <div className="drop-actions"><DownloadIcon className="drop-icon" aria-hidden="true" /><strong>Drop a score here, or</strong>
               <RecentScoreButton disabled={!openEnabled} reading={fileBusy} onOpen={() => void openScore()} />
             </div>
             <p className="muted">Drop two versions to compare them.</p>
+          </div>
+          <div className="practice-launcher">
+            <Button variant="outline" disabled={busy() || !!pendingPair} data-action="practice-launcher"
+              ref={(node) => { if (node && focusTarget === "practice-launcher") { focusTarget = null; node.focus(); } }}
+              onClick={() => { practiceWithoutScore = true; focusTarget = "configuration"; render(); }}>
+              <Music2Icon data-icon="inline-start" /> Practice Tracks
+            </Button>
+            <p className="muted">Set instrument defaults before opening a score.</p>
           </div>
           <RecentScores paths={recentScores} disabled={busy()} onOpen={(paths) => void openScore(paths)} />
         </div> : <div className="score-workspace" key={score!.id}>
@@ -593,11 +661,19 @@ export function mountApp(container: HTMLElement): () => void {
             {session.practice && <p className="muted">Split and merge convert all MuseScore instruments to MusicXML, including hidden sources.</p>}
           </section> : session.arrangement.kind === "practice" && session.practice ? <PracticeView parts={score!.practice_parts ?? []} sections={score!.practice_sections ?? []} options={session.practice} config={config} environment={environment} checking={checking}
             busy={busy()} rendering={exporting} result={session.result}
-            defaults={practiceDefaults} onSetDefault={(mode, sound) => update(({ practice }) => {
-              practiceDefaults[mode] = sound;
-              practice!.parts.forEach((part) => { part[mode] = sound; });
-              savePracticeDefaults(practiceDefaults);
-            })} onSetLevelDefault={(field) => update(({ practice }) => {
+            defaults={practiceDefaults} instrumentOverrides={session.instrumentOverrides} onOpenRules={openInstrumentRules}
+            onInstrumentChange={(index, change) => update((session) => {
+              const part = session.practice!.parts[index];
+              session.instrumentOverrides ??= new Map();
+              session.instrumentOverrides.set(part.key, { ...session.instrumentOverrides.get(part.key), ...change });
+              Object.assign(part, change);
+            })}
+            onInstrumentReset={(index) => update((session) => {
+              const part = session.document.practice_parts![index];
+              session.instrumentOverrides?.delete(part.key);
+              Object.assign(session.practice!.parts[index], resolveInstrumentDefaults(part, instrumentRules, soundCatalog()));
+            })}
+            onSetLevelDefault={(field) => update(({ practice }) => {
               practiceDefaults[field] = practice![field];
               savePracticeDefaults(practiceDefaults);
             })} onOptionsChange={() => {
@@ -625,8 +701,10 @@ export function mountApp(container: HTMLElement): () => void {
       </section>}
       <footer className="status-bar">
         <div className={`status ${hasError ? "text-danger" : "muted"}`} role={hasError ? "alert" : "status"} aria-live="polite">{status}</div>
-        <span className="status-context muted">{session || matching ? "Source files are preserved" : "MusicXML · .mxl · MuseScore .mscz / .mscx"}</span>
+        <span className="status-context muted">{session || matching ? "Source files are preserved" : emptyPractice ? "MuseScore · .mscz · .mscx" : "MusicXML · .mxl · MuseScore .mscz / .mscx"}</span>
       </footer>
+      {instrumentRulesOpen && <InstrumentRulesDialog rules={instrumentRules} parts={score ? score.practice_parts ?? [] : null}
+        presets={soundCatalog()} onSave={commitInstrumentRules} onClose={closeInstrumentRules} />}
       {outputConflict && <PracticeConflictModal key={outputConflict.token} conflict={outputConflict} onResolve={resolveOutputConflict} />}
       {!outputConflict && (completedExport || (exporting && session?.arrangement.kind === "practice")) && <PracticeExportModal result={completedExport}
         progress={session?.progress} total={session?.practice
@@ -668,7 +746,7 @@ export function mountApp(container: HTMLElement): () => void {
   }));
   try {
     register(getCurrentWebviewWindow().onDragDropEvent((event) => {
-      if (disposed) return;
+      if (disposed || instrumentRulesOpen) return;
       dropping = event.payload.type === "enter" || event.payload.type === "over";
       render();
       if (event.payload.type === "drop") void openScore(event.payload.paths);

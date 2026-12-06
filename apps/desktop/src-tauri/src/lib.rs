@@ -24,6 +24,7 @@ use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
+mod instrument_rules;
 mod menu;
 mod update_prompt;
 mod updates;
@@ -1141,6 +1142,7 @@ pub fn run() {
         .manage(updates::UpdateState::default())
         .manage(SharedDocuments::default())
         .manage(SharedPracticeJob::default())
+        .on_window_event(instrument_rules::close_on_main_destroyed)
         .invoke_handler(tauri::generate_handler![
             inspect_file,
             existing_score_paths,
@@ -1164,6 +1166,10 @@ pub fn run() {
             update_prompt::sync_update_prompt,
             update_prompt::hide_update_prompt,
             update_prompt::update_prompt_action,
+            instrument_rules::sync_instrument_rules,
+            instrument_rules::instrument_rules_ready,
+            instrument_rules::save_instrument_rules,
+            instrument_rules::close_instrument_rules,
             menu::set_file_menu_state,
             menu::set_update_menu_state
         ])

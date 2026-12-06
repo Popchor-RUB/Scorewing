@@ -820,8 +820,23 @@ test("MuseScore settings gate instruments during detection, path changes and ren
   } finally { await app.close(); }
 });
 
-test("instrument rules can be edited before or during a score and preserve manual choices until reset", async () => {
-  const app = await mountTestApp(async (command) => {
+test("the Instrument Rules window follows score changes and saves without replacing manual choices", async () => {
+  let windowOpen = false;
+  let windowShows = 0;
+  let windowSyncs = 0;
+  let windowCloses = 0;
+  let windowState: import("./instrument-rules-window.tsx").InstrumentRulesWindowState | undefined;
+  const app = await mountTestApp(async (command, args) => {
+    if (command === "sync_instrument_rules") {
+      if (args.show) { windowOpen = true; windowShows++; }
+      if (windowOpen) { windowState = args.state as typeof windowState; windowSyncs++; }
+      return windowOpen;
+    }
+    if (command === "close_instrument_rules") {
+      windowOpen = false;
+      windowCloses++;
+      return;
+    }
     if (command === "open_files") return ["/scores/practice.mscz"];
     if (command === "release_document") return;
     if (command === "inspect_file") return {
@@ -838,33 +853,43 @@ test("instrument rules can be edited before or during a score and preserve manua
   });
   const value = (id: string) => app.find<HTMLInputElement>(`#${id}`).value;
   const saved = () => JSON.parse(app.browser.localStorage.getItem(PRACTICE_DEFAULTS_KEY) ?? "{}");
-  const byCaption = async (caption: string) => {
-    const button = Array.from(app.document.querySelectorAll(".instrument-rules-dialog button"))
-      .find((button) => button.textContent?.trim() === caption) as unknown as HTMLButtonElement | undefined;
-    assert.ok(button, `Missing ${caption} button`);
-    await act(async () => { button.focus(); button.click(); });
-    await app.settle();
+  const previewParts = () => windowState?.parts;
+  const saveRules = async (rules: unknown) => {
+    const previousCloses = windowCloses;
+    await app.event("instrument-rules-save", rules);
+    assert.equal(windowCloses, previousCloses + 1, "the native editor closes after saving");
+    await app.event("instrument-rules-closed", null);
   };
-  const rule = (position: number) => `.instrument-rule[aria-label="Rule ${position}"]`;
-  const pattern = (position: number) => `${rule(position)} .instrument-rule-match input[data-slot="input"]`;
-  const sound = (position: number, role: "practice" | "background") =>
-    `${rule(position)} .instrument-rule-actions > :nth-child(${role === "practice" ? 1 : 2}) input`;
-  const createTrack = (position: number) => `${rule(position)} .instrument-rule-actions > :nth-child(3) button`;
+  const pianoForParts = { operator: "contains", pattern: " part ", background_sound: { bank: 0, program: 0 } };
+  const originalSoundForFirstPart = { operator: "contains", pattern: "Part 0", background_sound: "musescore", create_track: true };
+  const rules = [pianoForParts, originalSoundForFirstPart];
   const checked = (index: number) => app.find<HTMLInputElement>(`[data-practice-index="${index}"][data-practice-field="create_track"] input`).checked;
   try {
     app.browser.localStorage.setItem(PRACTICE_DEFAULTS_KEY, JSON.stringify({ foreground_sound: { bank: 0, program: 0 } }));
     await app.remount();
     await app.click('[data-action="practice-launcher"]');
     await app.click('.practice-empty-card [data-action="instrument-rules"]');
-    assert.match(app.find(".instrument-rules-dialog").textContent!, /No instrument rules yet/);
-    await byCaption("Add rule");
-    assert.equal(app.find(pattern(1)).getAttribute("aria-invalid"), "true");
-    assert.ok(Array.from(app.document.querySelectorAll(".instrument-rules-footer button")).find((button) => button.textContent === "Save rules")!.hasAttribute("disabled"));
-    await app.input(pattern(1), " part ");
-    await app.choose(sound(1, "background"), "Piano");
-    await byCaption("Save rules");
-    assert.match(app.browser.localStorage.getItem(INSTRUMENT_RULES_KEY)!, /"background_sound"/);
+    assert.deepEqual(windowState?.rules, []);
+    assert.equal(previewParts(), undefined);
+    assert.equal(windowState?.catalog?.[1].name, "Piano");
+    assert.equal(app.document.querySelector('[role="dialog"]'), null, "Instrument Rules does not render in the main window");
+    await app.click('.practice-empty-card [data-action="instrument-rules"]');
+    assert.equal(windowShows, 2, "opening again requests focus on the existing editor");
+    const syncsBeforeReady = windowSyncs;
+    await app.event("instrument-rules-ready", null);
+    assert.equal(windowSyncs, syncsBeforeReady + 1, "the native editor receives fresh state when it starts listening");
+    assert.equal(windowShows, 2, "a ready editor refreshes without stealing focus");
+    await app.event("instrument-rules-save", [{ operator: "regex", pattern: "[", create_track: true }]);
+    assert.equal(windowOpen, true, "failed save keeps the editor open");
+    assert.match(windowState?.saveError ?? "", /Could not save/);
+    assert.equal(app.browser.localStorage.getItem(INSTRUMENT_RULES_KEY), null);
+    await saveRules([pianoForParts]);
+    assert.deepEqual(JSON.parse(app.browser.localStorage.getItem(INSTRUMENT_RULES_KEY)!), [pianoForParts]);
+
+    await app.click('[data-action="instrument-rules"]');
     await app.click('[data-action="open"]');
+    assert.equal(windowOpen, true, "opening a score keeps the editor open");
+    assert.deepEqual(previewParts()?.map((part) => part.name), ["Part 0", "Part 1", "Part 2"]);
     assert.equal(value("foreground_sound-0"), "Violin", "legacy role sounds do not override the score");
     assert.equal(value("background_sound-0"), "Piano");
     assert.equal(checked(2), false, "unmatched role fields follow score visibility");
@@ -872,23 +897,16 @@ test("instrument rules can be edited before or during a score and preserve manua
     await app.choose("#foreground_sound-0", "Piano");
     await app.input("#background-level-0", "-14");
     await app.click('[data-practice-index="0"][data-practice-field="create_track"]');
-    await app.click('[data-action="instrument-rules"]');
-    assert.match(app.find(rule(1)).textContent!, /Part 0, Part 1, Part 2/);
-    await byCaption("Add rule");
-    await app.input(pattern(2), "Part 0");
-    await app.choose(sound(2, "background"), "Use MuseScore Sound");
-    await app.choose(createTrack(2), "On");
-    await byCaption("Save rules");
+    await saveRules(rules);
     assert.equal(value("foreground_sound-0"), "Piano", "save preserves the manually chosen practice sound");
     assert.equal(checked(0), false, "save preserves the manually unchecked practice role");
     assert.equal(value("background_sound-0"), "Violin", "save updates an untouched field with the last matching action");
     assert.equal(value("foreground_sound-1"), "Violin");
     assert.equal(value("background_sound-1"), "Piano");
     await app.click('[data-action="instrument-rules"]');
-    await app.click('[aria-label="Move rule 2 up"]');
-    assert.equal(app.find<HTMLInputElement>(pattern(1)).value, "Part 0", "move controls reorder the draft");
-    await byCaption("Cancel");
-    assert.equal(value("background_sound-0"), "Violin", "cancel leaves saved rule order in effect");
+    windowOpen = false;
+    await app.event("instrument-rules-closed", null);
+    assert.deepEqual(JSON.parse(app.browser.localStorage.getItem(INSTRUMENT_RULES_KEY)!), rules, "native close does not commit changes");
     await app.click('[aria-label^="Reset instrument defaults · Part 0"]');
     assert.equal(checked(0), true);
     assert.equal(value("foreground_sound-0"), "Violin");
@@ -896,17 +914,11 @@ test("instrument rules can be edited before or during a score and preserve manua
     assert.equal(app.document.querySelector('[aria-label^="Reset instrument defaults · Part 0"]'), null);
 
     await app.click('[data-action="instrument-rules"]');
-    await byCaption("Add rule");
-    await app.choose(`${rule(3)} .instrument-rule-match button`, "Is hidden");
-    assert.equal(app.document.querySelector(pattern(3)), null, "visibility rules do not show a name field");
-    assert.match(app.find(`${rule(3)} .instrument-rule-preview`).textContent!, /Matches in this score: Part 2/);
-    await app.choose(createTrack(3), "On");
-    await byCaption("Save rules");
+    await saveRules([...rules, { operator: "hidden", create_track: true }]);
     assert.equal(checked(2), true, "a hidden-part rule applies to the matching score part");
     assert.equal(JSON.parse(app.browser.localStorage.getItem(INSTRUMENT_RULES_KEY)!)[2].operator, "hidden");
     await app.click('[data-action="instrument-rules"]');
-    await app.click('[aria-label="Remove rule 3"]');
-    await byCaption("Save rules");
+    await saveRules(rules);
 
     await app.click("#practice-metronome");
     await app.input("#background-reduction", "-9");
@@ -934,6 +946,12 @@ test("instrument rules can be edited before or during a score and preserve manua
       assert.equal(app.find<HTMLInputElement>("#practice-metronome").checked, true);
       assert.ok(app.find<HTMLInputElement>("#foreground_sound-2").disabled, "membership choices remain per score");
     };
+    await app.click('[data-action="instrument-rules"]');
+    await app.menu("close-score");
+    assert.equal(windowOpen, true, "closing the score leaves the rules editor open");
+    assert.equal(previewParts(), undefined, "preview follows the workspace back to no score");
+    windowOpen = false;
+    await app.event("instrument-rules-closed", null);
     await app.menu("open-score");
     await app.click('[data-mode="practice"]');
     assertDefaults();

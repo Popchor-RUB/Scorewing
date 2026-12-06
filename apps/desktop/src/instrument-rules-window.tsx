@@ -1,14 +1,27 @@
 import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { ArrowDown, ArrowUp, GripVertical, ListFilter, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Combobox, ComboboxCollection, ComboboxContent, ComboboxGroup, ComboboxInput, ComboboxItem, ComboboxLabel, ComboboxList, ComboboxSeparator } from "./components/ui/combobox";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./components/ui/dialog";
 import { Field, FieldError, FieldGroup, FieldLabel } from "./components/ui/field";
 import { Input } from "./components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
 import { instrumentName, isVisibilityMatch, matchesInstrumentRule, validateInstrumentRule, type InstrumentRule } from "./instrument-rules";
 import type { PracticePart, PresetId, SoundPreset } from "./model";
-import "./instrument-rules-dialog.css";
+import "./instrument-rules-window.css";
+
+export type InstrumentRulesWindowState = {
+  rules: InstrumentRule[];
+  parts?: PracticePart[];
+  catalog?: SoundPreset[];
+  saveError?: string;
+};
+
+declare global {
+  interface Window { __SCOREWING_INSTRUMENT_RULES_STATE__?: InstrumentRulesWindowState }
+}
 
 type Sound = PresetId | "musescore" | undefined;
 type Draft = { id: number; rule: InstrumentRule };
@@ -91,9 +104,10 @@ const operators = [
 ] as const;
 const actions = [{ value: "none", label: "No change" }, { value: "on", label: "On" }, { value: "off", label: "Off" }] as const;
 
-export function InstrumentRulesDialog({ rules, parts, presets, onSave, onClose }: {
+function InstrumentRulesEditor({ rules, parts, presets, onSave, onClose, saveError, saving, onEdit }: {
   rules: readonly InstrumentRule[]; parts: readonly PracticePart[] | null; presets: readonly SoundPreset[] | undefined;
   onSave: (rules: InstrumentRule[]) => void; onClose: () => void;
+  saveError: string; saving: boolean; onEdit: () => void;
 }) {
   const [draft, setDraft] = useState<Draft[]>(() => rules.map((rule, id) => ({ id, rule: { ...rule } })));
   const nextId = useRef(rules.length);
@@ -105,14 +119,17 @@ export function InstrumentRulesDialog({ rules, parts, presets, onSave, onClose }
   const errors = draft.map(({ rule }) => validateInstrumentRule(rule));
   const invalid = errors.some((error) => error.pattern || error.actions);
   const addRuleButton = <Button variant="outline" onClick={() => {
+    onEdit();
     const id = nextId.current++;
     focusRule.current = id;
     setDraft((current) => [...current, { id, rule: { operator: "contains", pattern: "" } }]);
   }}><Plus data-icon="inline-start" /> Add rule</Button>;
   function update(id: number, patch: Partial<InstrumentRule>) {
+    onEdit();
     setDraft((current) => current.map((entry) => entry.id === id ? { ...entry, rule: { ...entry.rule, ...patch } } : entry));
   }
   function move(from: number, to: number) {
+    if (from !== to) onEdit();
     setDraft((current) => {
       if (from < 0 || to < 0 || from >= current.length || to >= current.length || from === to) return current;
       const next = [...current];
@@ -151,11 +168,10 @@ export function InstrumentRulesDialog({ rules, parts, presets, onSave, onClose }
     }
     return () => cancelAnimationFrame(frame);
   }, [dragging]);
-  return <Dialog open disablePointerDismissal onOpenChange={(open) => { if (!open) onClose(); }}>
-    <DialogContent className="instrument-rules-dialog">
+  return <main className="instrument-rules-window">
       <header className="instrument-rules-header">
-        <DialogTitle>Instrument Rules</DialogTitle>
-        <DialogDescription>Set defaults for all scores by instrument name or visibility.</DialogDescription>
+        <h1>Instrument Rules</h1>
+        <p>Set defaults for all scores by instrument name or visibility.</p>
       </header>
       {draft.length > 0 && <div className="instrument-rules-toolbar">
         <div><strong>Rule order</strong><p>Rules run top to bottom. For each setting, the last matching rule wins.</p></div>
@@ -164,7 +180,7 @@ export function InstrumentRulesDialog({ rules, parts, presets, onSave, onClose }
       <div className="instrument-rules-list" ref={list}>
         {!draft.length && <div className="instrument-rules-empty">
           <span className="instrument-rules-empty-icon" aria-hidden="true"><ListFilter size={18} /></span>
-          <h3>No instrument rules yet</h3>
+          <h2>No instrument rules yet</h2>
           <p>With no rules, sounds and checkbox defaults come from the MuseScore score.</p>
           {parts === null && <p>Open a score to preview matching instruments.</p>}
           {addRuleButton}
@@ -202,7 +218,7 @@ export function InstrumentRulesDialog({ rules, parts, presets, onSave, onClose }
               <div className="instrument-rule-controls">
                  <Button variant="outline" size="icon" aria-label={`Move rule ${index + 1} up`} disabled={index === 0} onClick={() => move(index, index - 1)}><ArrowUp data-icon="inline-start" /></Button>
                  <Button variant="outline" size="icon" aria-label={`Move rule ${index + 1} down`} disabled={index === draft.length - 1} onClick={() => move(index, index + 1)}><ArrowDown data-icon="inline-start" /></Button>
-                 <Button variant="outline" size="icon" aria-label={`Remove rule ${index + 1}`} onClick={() => setDraft((current) => current.filter((entry) => entry.id !== id))}><Trash2 data-icon="inline-start" /></Button>
+                  <Button variant="outline" size="icon" aria-label={`Remove rule ${index + 1}`} onClick={() => { onEdit(); setDraft((current) => current.filter((entry) => entry.id !== id)); }}><Trash2 data-icon="inline-start" /></Button>
               </div>
             </div>
             <FieldGroup className="instrument-rule-fields">
@@ -234,12 +250,70 @@ export function InstrumentRulesDialog({ rules, parts, presets, onSave, onClose }
           </section>;
         })}
       </div>
-      <footer className="instrument-rules-footer"><span className={invalid ? "text-danger" : "muted"}>
-        {invalid ? "Fix the highlighted fields to save." : parts === null ? "Rules apply to every score you open." : "Manual choices in this score are kept when you save."}
+      <footer className="instrument-rules-footer"><span role={saveError ? "alert" : undefined} className={invalid || saveError ? "text-danger" : "muted"}>
+        {saveError || (invalid ? "Fix the highlighted fields to save." : parts === null ? "Rules apply to every score you open." : "Manual choices in this score are kept when you save.")}
       </span><div>
         <Button variant="outline" onClick={onClose}>Cancel</Button>
-        <Button disabled={invalid || (!draft.length && !rules.length)} onClick={() => onSave(draft.map(({ rule }) => rule))}>Save rules</Button>
+        <Button disabled={saving || invalid || (!draft.length && !rules.length)} onClick={() => onSave(draft.map(({ rule }) => rule))}>Save rules</Button>
       </div></footer>
-    </DialogContent>
-  </Dialog>;
+  </main>;
+}
+
+function InstrumentRulesWindow() {
+  const [state, setState] = useState<InstrumentRulesWindowState>(() => window.__SCOREWING_INSTRUMENT_RULES_STATE__ ?? { rules: [] });
+  const [saveError, setSaveError] = useState(state.saveError ?? "");
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+
+  useEffect(() => {
+    let disposed = false;
+    const subscription = listen<InstrumentRulesWindowState>("instrument-rules-state", ({ payload }) => {
+      if (disposed) return;
+      setState(payload);
+      if (payload.saveError) {
+        setSaveError(payload.saveError);
+        savingRef.current = false;
+        setSaving(false);
+      }
+    }, { target: "instrument-rules" });
+    // The score or catalog may have changed before this webview registered its listener.
+    void subscription.then(() => {
+      if (!disposed) return invoke("instrument_rules_ready");
+    }).catch((error) => {
+      if (!disposed) setSaveError(`Could not receive instrument rules updates: ${String(error)}`);
+    });
+    return () => { disposed = true; void subscription.then((unlisten) => unlisten()).catch(console.error); };
+  }, []);
+
+  function close() {
+    void invoke("close_instrument_rules").catch((error) => setSaveError(`Could not close the instrument rules window: ${String(error)}`));
+  }
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing && !event.repeat) close();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  return <InstrumentRulesEditor rules={state.rules} parts={state.parts ?? null} presets={state.catalog}
+    saveError={saveError} saving={saving} onEdit={() => setSaveError("")} onClose={close}
+    onSave={(rules) => {
+      if (savingRef.current) return;
+      savingRef.current = true;
+      setSaving(true);
+      setSaveError("");
+      void invoke("save_instrument_rules", { rules }).catch((error) => {
+        savingRef.current = false;
+        setSaving(false);
+        setSaveError(`Could not save instrument rules: ${String(error)}`);
+      });
+    }} />;
+}
+
+export function mountApp(container: HTMLElement): () => void {
+  const root = createRoot(container);
+  root.render(<InstrumentRulesWindow />);
+  return () => root.unmount();
 }

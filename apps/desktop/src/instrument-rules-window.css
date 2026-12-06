@@ -1,12 +1,13 @@
-.dialog-content.instrument-rules-dialog { width: min(862px, calc(100vw - 36px)); max-height: min(640px, calc(100dvh - 32px)); padding: 0; gap: 0; overflow: hidden; }
+.instrument-rules-window { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; background: var(--background); }
 .instrument-rules-header { flex-shrink: 0; padding: 20px 24px 16px; border-bottom: 1px solid var(--border); }
-.instrument-rules-header [data-slot="dialog-description"] { margin-top: 4px; }
+.instrument-rules-header h1 { font-size: 20px; font-weight: 600; }
+.instrument-rules-header p { margin-top: 4px; color: var(--muted-foreground); font-size: 13px; }
 .instrument-rules-toolbar { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 24px 8px; }
 .instrument-rules-toolbar p, .instrument-rule-preview, .instrument-rules-empty p { color: var(--muted-foreground); font-size: 12px; }
-.instrument-rules-list { overflow-y: auto; min-height: 0; padding: 0 24px 20px; display: flex; flex-direction: column; gap: 12px; }
-.instrument-rules-empty { display: grid; justify-items: center; gap: 8px; margin-top: 16px; padding: 44px 20px; border: 1px dashed var(--border); border-radius: 8px; background: var(--muted); text-align: center; }
+.instrument-rules-list { flex: 1; overflow-y: auto; min-height: 0; padding: 0 24px 20px; display: flex; flex-direction: column; gap: 12px; }
+.instrument-rules-empty { display: grid; flex: none; align-content: center; justify-items: center; gap: 8px; min-height: 298px; margin-block: auto; padding: 28px 20px; border: 1px dashed var(--border); border-radius: 8px; background: var(--muted); text-align: center; }
 .instrument-rules-empty-icon { display: grid; width: 42px; height: 42px; place-items: center; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--primary); }
-.instrument-rules-empty h3 { margin-top: 8px; font-size: 17px; }
+.instrument-rules-empty h2 { margin-top: 8px; font-size: 17px; }
 .instrument-rules-empty .button { margin-top: 12px; }
 .instrument-rule { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px 0; }
 .instrument-rule[data-dragging] { border-color: var(--primary); background: var(--accent); }

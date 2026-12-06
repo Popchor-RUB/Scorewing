@@ -17,7 +17,7 @@ import {
   type PracticeConflict, type PracticeOutputChoice,
 } from "./model.ts";
 import { InstrumentRulesButton, PracticeView, type InstrumentChange } from "./practice-view.tsx";
-import { InstrumentRulesDialog } from "./instrument-rules-dialog.tsx";
+import type { InstrumentRulesWindowState } from "./instrument-rules-window.tsx";
 import { readInstrumentRules, resolveInstrumentDefaults, saveInstrumentRules, type InstrumentRule } from "./instrument-rules.ts";
 import { PracticeExportModal } from "./practice-export-modal.tsx";
 import { PracticeConflictModal } from "./practice-conflict-modal.tsx";
@@ -69,6 +69,10 @@ export function mountApp(container: HTMLElement): () => void {
   let matching = false;
   let practiceWithoutScore = false;
   let instrumentRulesOpen = false;
+  let instrumentRulesOpening = false;
+  let instrumentRulesWindowTask = Promise.resolve();
+  let rulesPreviewScore: Inspection | undefined;
+  let rulesPreviewCatalog: InstrumentRulesWindowState["catalog"];
   let staffPairs: StaffPair[] | null = null;
   const config: PracticeConfig = { executable: null, soundfont: null };
   const practiceDefaults = readPracticeDefaults();
@@ -81,6 +85,7 @@ export function mountApp(container: HTMLElement): () => void {
   let environmentRequest = 0;
   const unlisteners: UnlistenFn[] = [];
   const busy = () => fileBusy || exporting || installing;
+  const editingRules = () => instrumentRulesOpening || instrumentRulesOpen;
   const soundCatalog = () => environment?.error ? undefined : environment?.presets;
 
   function initialPractice(score: Inspection) {
@@ -95,27 +100,55 @@ export function mountApp(container: HTMLElement): () => void {
         session.instrumentOverrides?.get(part.key));
     }
   }
+  function queueInstrumentRulesWindow(update: () => Promise<void>) {
+    instrumentRulesWindowTask = instrumentRulesWindowTask.then(async () => {
+      if (!disposed) await update();
+    }).catch((error) => notify(`Instrument Rules: ${String(error)}`, true));
+  }
+  async function syncInstrumentRulesWindow(show = false, saveError?: string) {
+    const score = current?.document;
+    const catalog = soundCatalog();
+    rulesPreviewScore = score;
+    rulesPreviewCatalog = catalog;
+    const state: InstrumentRulesWindowState = {
+      rules: instrumentRules,
+      parts: score ? score.practice_parts ?? [] : undefined,
+      catalog,
+      saveError,
+    };
+    const open = await invoke<boolean>("sync_instrument_rules", { state, show });
+    if (open !== instrumentRulesOpen) {
+      instrumentRulesOpen = open;
+      render();
+    }
+  }
   function openInstrumentRules() {
-    if (busy() || pendingPair || disposed) return;
-    instrumentRulesOpen = true;
+    if (busy() || pendingPair || disposed || instrumentRulesOpening) return;
+    instrumentRulesOpening = true;
     render();
+    queueInstrumentRulesWindow(async () => {
+      try { await syncInstrumentRulesWindow(true); }
+      finally { instrumentRulesOpening = false; render(); }
+    });
     if (!environment && !checking) void refreshEnvironment();
   }
-  function closeInstrumentRules() {
-    instrumentRulesOpen = false;
-    render();
-    requestAnimationFrame(() => container.querySelector<HTMLElement>('[data-action="instrument-rules"]')?.focus());
-  }
-  function commitInstrumentRules(rules: InstrumentRule[]) {
-    saveInstrumentRules(rules);
+  async function commitInstrumentRules(rules: unknown) {
+    if (!saveInstrumentRules(rules)) {
+      await syncInstrumentRulesWindow(false, "Could not save instrument rules. Check the rules and try again.");
+      return;
+    }
     instrumentRules = rules;
     if (current) applyInstrumentDefaults(current);
-    closeInstrumentRules();
+    render();
+    try { await invoke("close_instrument_rules"); }
+    catch (error) {
+      await syncInstrumentRulesWindow(false, `Rules were saved, but the window could not close: ${String(error)}`);
+    }
   }
 
   async function installUpdate() {
-    if (disposed || busy() || current || pendingPair || checking || instrumentRulesOpen)
-      throw new Error("Close your score and wait for current work to finish before installing.");
+    if (disposed || busy() || current || pendingPair || checking || editingRules())
+      throw new Error("Close your score and Instrument Rules, and wait for current work to finish before installing.");
     installing = true;
     render();
     try {
@@ -351,7 +384,7 @@ export function mountApp(container: HTMLElement): () => void {
   }
 
   async function openScore(paths?: string[]) {
-    if (disposed || instrumentRulesOpen) return;
+    if (disposed) return;
     if (busy() || (pendingPair && (!matching || releasedPairIds.size))) { notify("Finish the current operation before opening another score.", true); return; }
     fileBusy = true;
     render();
@@ -371,7 +404,7 @@ export function mountApp(container: HTMLElement): () => void {
   }
 
   async function closeScore() {
-    if (busy() || pendingPair || !current || disposed || instrumentRulesOpen) return;
+    if (busy() || pendingPair || !current || disposed) return;
     fileBusy = true;
     render();
     try {
@@ -576,9 +609,15 @@ export function mountApp(container: HTMLElement): () => void {
     if (disposed) return;
     const session = current;
     const score = session?.document;
+    const catalog = soundCatalog();
+    if (instrumentRulesOpen && (score !== rulesPreviewScore || catalog !== rulesPreviewCatalog)) {
+      rulesPreviewScore = score;
+      rulesPreviewCatalog = catalog;
+      queueInstrumentRulesWindow(() => syncInstrumentRulesWindow());
+    }
     const museScore = score?.format === "musescore";
     const emptyPractice = practiceWithoutScore && !session && !matching;
-    const openEnabled = !busy() && !instrumentRulesOpen && (!pendingPair || (matching && releasedPairIds.size === 0));
+    const openEnabled = !busy() && (!pendingPair || (matching && releasedPairIds.size === 0));
     const closeEnabled = openEnabled && !pendingPair && !!session;
     const menuState = `${openEnabled}:${closeEnabled}`;
     if (isTauri() && menuState !== fileMenuState) {
@@ -610,7 +649,7 @@ export function mountApp(container: HTMLElement): () => void {
         </div> : <h1>Choose a tool</h1>}
         <Button variant="outline" data-action="open" disabled={!openEnabled} onClick={() => void openScore()}><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3 6h6l2 3h10v12H3Z M3 6V3h6l2 3h10v3" /></svg> Open score</Button>
       </header>}
-      <UpdateControl checkRequest={updateCheckRequest} canInstall={!session && !pendingPair && !busy() && !checking && !instrumentRulesOpen} onInstall={installUpdate} onDownload={() => { installedUpdate = false; }} />
+      <UpdateControl checkRequest={updateCheckRequest} canInstall={!session && !pendingPair && !busy() && !checking && !editingRules()} onInstall={installUpdate} onDownload={() => { installedUpdate = false; }} />
       {session && !matching && <div className="score-heading">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true" className="file-icon"><path d="M14 2H5v20h14V7z M14 2v5h5 M8 12h8 M8 16h8" /></svg><strong title={score!.path}>{score!.name}</strong>
         <span className="muted">{count} {count === 1 ? "instrument" : "instruments"}</span>
@@ -703,8 +742,6 @@ export function mountApp(container: HTMLElement): () => void {
         <div className={`status ${hasError ? "text-danger" : "muted"}`} role={hasError ? "alert" : "status"} aria-live="polite">{status}</div>
         <span className="status-context muted">{session || matching ? "Source files are preserved" : emptyPractice ? "MuseScore · .mscz · .mscx" : "MusicXML · .mxl · MuseScore .mscz / .mscx"}</span>
       </footer>
-      {instrumentRulesOpen && <InstrumentRulesDialog rules={instrumentRules} parts={score ? score.practice_parts ?? [] : null}
-        presets={soundCatalog()} onSave={commitInstrumentRules} onClose={closeInstrumentRules} />}
       {outputConflict && <PracticeConflictModal key={outputConflict.token} conflict={outputConflict} onResolve={resolveOutputConflict} />}
       {!outputConflict && (completedExport || (exporting && session?.arrangement.kind === "practice")) && <PracticeExportModal result={completedExport}
         progress={session?.progress} total={session?.practice
@@ -744,9 +781,18 @@ export function mountApp(container: HTMLElement): () => void {
     else if (event.payload === "close-score") void closeScore();
     else if (event.payload === "check-updates" && !installing) { ++updateCheckRequest; render(); }
   }));
+  register(listen<unknown>("instrument-rules-save", (event) => {
+    queueInstrumentRulesWindow(() => commitInstrumentRules(event.payload));
+  }, { target: "main" }));
+  register(listen("instrument-rules-ready", () => {
+    queueInstrumentRulesWindow(() => syncInstrumentRulesWindow());
+  }, { target: "main" }));
+  register(listen("instrument-rules-closed", () => {
+    queueInstrumentRulesWindow(() => syncInstrumentRulesWindow());
+  }, { target: "main" }));
   try {
     register(getCurrentWebviewWindow().onDragDropEvent((event) => {
-      if (disposed || instrumentRulesOpen) return;
+      if (disposed) return;
       dropping = event.payload.type === "enter" || event.payload.type === "over";
       render();
       if (event.payload.type === "drop") void openScore(event.payload.paths);

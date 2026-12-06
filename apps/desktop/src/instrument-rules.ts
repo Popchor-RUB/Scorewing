@@ -83,10 +83,10 @@ export function readInstrumentRules(): InstrumentRule[] {
   }
 }
 
-export function saveInstrumentRules(rules: InstrumentRule[]): void {
-  if (!Array.isArray(rules) || rules.some((rule) => Object.keys(validateInstrumentRule(rule)).length > 0)) return;
-  try { localStorage.setItem(INSTRUMENT_RULES_KEY, JSON.stringify(rules)); }
-  catch { /* Keep the current session usable when storage is unavailable. */ }
+export function saveInstrumentRules(rules: unknown): rules is InstrumentRule[] {
+  if (!Array.isArray(rules) || rules.some((rule) => Object.keys(validateInstrumentRule(rule)).length > 0)) return false;
+  try { localStorage.setItem(INSTRUMENT_RULES_KEY, JSON.stringify(rules)); return true; }
+  catch { return false; }
 }
 
 export function resolveInstrumentDefaults(

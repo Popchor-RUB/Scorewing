@@ -1,7 +1,7 @@
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  INSTRUMENT_RULES_KEY, matchesInstrumentRule, readInstrumentRules, resolveInstrumentDefaults,
+  INSTRUMENT_RULES_KEY, isVisibilityMatch, matchesInstrumentRule, readInstrumentRules, resolveInstrumentDefaults,
   saveInstrumentRules, validateInstrumentRule, type InstrumentRule,
 } from "./instrument-rules.ts";
 import { newPractice, type PracticePart } from "./model.ts";
@@ -25,12 +25,50 @@ afterEach(() => data.clear());
 process.on("exit", () => Object.defineProperty(globalThis, "localStorage", { configurable: true, value: savedStorage }));
 
 test("matching supports draft previews, case folding, whitespace and invalid regexes", () => {
-  assert.equal(matchesInstrumentRule({ operator: "contains", pattern: " HORN " }, part.name), true);
-  assert.equal(matchesInstrumentRule({ operator: "matches", pattern: "french horn" }, part.name), true);
-  assert.equal(matchesInstrumentRule({ operator: "regex", pattern: "^\\s*french" }, part.name), true);
-  assert.equal(matchesInstrumentRule({ operator: "regex", pattern: "[" }, part.name), false);
+  assert.equal(matchesInstrumentRule({ operator: "contains", pattern: " HORN " }, part), true);
+  assert.equal(matchesInstrumentRule({ operator: "matches", pattern: "french horn" }, part), true);
+  assert.equal(matchesInstrumentRule({ operator: "regex", pattern: "^\\s*french" }, part), true);
+  assert.equal(matchesInstrumentRule({ operator: "regex", pattern: "[" }, part), false);
+  assert.equal(matchesInstrumentRule({ operator: "matches", pattern: "Unnamed instrument" }, { ...part, name: "" }), true);
   assert.ok(validateInstrumentRule({ operator: "regex", pattern: "[" }).pattern);
   assert.ok(validateInstrumentRule({ operator: "contains", pattern: "horn" }).actions);
+});
+
+test("visibility matches score visibility and requires an action but no pattern", () => {
+  const hidden = { ...part, visible: false };
+  assert.equal(isVisibilityMatch("visible"), true);
+  assert.equal(isVisibilityMatch("hidden"), true);
+  assert.equal(isVisibilityMatch("contains"), false);
+  assert.equal(matchesInstrumentRule({ operator: "visible" }, part), true);
+  assert.equal(matchesInstrumentRule({ operator: "visible" }, hidden), false);
+  assert.equal(matchesInstrumentRule({ operator: "hidden" }, part), false);
+  assert.equal(matchesInstrumentRule({ operator: "hidden" }, hidden), true);
+  assert.deepEqual(validateInstrumentRule({ operator: "visible", create_track: false }), {});
+  assert.deepEqual(validateInstrumentRule({ operator: "hidden", include_in_background: true }), {});
+  assert.ok(validateInstrumentRule({ operator: "visible" }).actions);
+  assert.ok(validateInstrumentRule({ operator: "hidden" }).actions);
+  assert.ok(validateInstrumentRule({ operator: "contains", create_track: true }).pattern);
+});
+
+test("name and visibility rules apply in order per action", () => {
+  const mixed: InstrumentRule[] = [
+    { operator: "contains", pattern: "horn", create_track: false, include_in_background: false },
+    { operator: "visible", create_track: true },
+    { operator: "hidden", include_in_background: true },
+  ];
+  assert.deepEqual(resolveInstrumentDefaults(part, mixed), {
+    foreground_sound: original, background_sound: original, create_track: true, include_in_background: false,
+  });
+  assert.deepEqual(resolveInstrumentDefaults({ ...part, visible: false }, mixed), {
+    foreground_sound: original, background_sound: original, create_track: false, include_in_background: true,
+  });
+  assert.equal(resolveInstrumentDefaults(part, [mixed[1], mixed[0]]).create_track, false);
+});
+
+test("visibility and legacy name rules survive storage together", () => {
+  const mixed: InstrumentRule[] = [rules[0], { operator: "visible", create_track: true }, { operator: "hidden", create_track: false }];
+  saveInstrumentRules(mixed);
+  assert.deepEqual(readInstrumentRules(), mixed);
 });
 
 test("last matching action wins independently, including false and MuseScore reset", () => {

@@ -895,6 +895,19 @@ test("instrument rules can be edited before or during a score and preserve manua
     assert.equal(value("background-level-0"), "-14", "reset preserves the separate level adjustment");
     assert.equal(app.document.querySelector('[aria-label^="Reset instrument defaults · Part 0"]'), null);
 
+    await app.click('[data-action="instrument-rules"]');
+    await byCaption("Add rule");
+    await app.choose(`${rule(3)} .instrument-rule-match button`, "Is hidden");
+    assert.equal(app.document.querySelector(pattern(3)), null, "visibility rules do not show a name field");
+    assert.match(app.find(`${rule(3)} .instrument-rule-preview`).textContent!, /Matches in this score: Part 2/);
+    await app.choose(createTrack(3), "On");
+    await byCaption("Save rules");
+    assert.equal(checked(2), true, "a hidden-part rule applies to the matching score part");
+    assert.equal(JSON.parse(app.browser.localStorage.getItem(INSTRUMENT_RULES_KEY)!)[2].operator, "hidden");
+    await app.click('[data-action="instrument-rules"]');
+    await app.click('[aria-label="Remove rule 3"]');
+    await byCaption("Save rules");
+
     await app.click("#practice-metronome");
     await app.input("#background-reduction", "-9");
     await app.input("#metronome-level", "-12");

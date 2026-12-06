@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./compone
 import { Field, FieldError, FieldGroup, FieldLabel } from "./components/ui/field";
 import { Input } from "./components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "./components/ui/select";
-import { instrumentName, matchesInstrumentRule, validateInstrumentRule, type InstrumentRule } from "./instrument-rules";
+import { instrumentName, isVisibilityMatch, matchesInstrumentRule, validateInstrumentRule, type InstrumentRule } from "./instrument-rules";
 import type { PracticePart, PresetId, SoundPreset } from "./model";
 import "./instrument-rules-dialog.css";
 
@@ -86,6 +86,8 @@ const operators = [
   { value: "contains", label: "Contains", description: "Find text anywhere in the name." },
   { value: "matches", label: "Matches", description: "Compare the entire name." },
   { value: "regex", label: "Regex matches", description: "Find a regular-expression match." },
+  { value: "visible", label: "Is visible", description: "Match instruments shown in the score." },
+  { value: "hidden", label: "Is hidden", description: "Match instruments hidden in the score." },
 ] as const;
 const actions = [{ value: "none", label: "No change" }, { value: "on", label: "On" }, { value: "off", label: "Off" }] as const;
 
@@ -153,7 +155,7 @@ export function InstrumentRulesDialog({ rules, parts, presets, onSave, onClose }
     <DialogContent className="instrument-rules-dialog">
       <header className="instrument-rules-header">
         <DialogTitle>Instrument Rules</DialogTitle>
-        <DialogDescription>Set defaults for all scores by instrument name.</DialogDescription>
+        <DialogDescription>Set defaults for all scores by instrument name or visibility.</DialogDescription>
       </header>
       {draft.length > 0 && <div className="instrument-rules-toolbar">
         <div><strong>Rule order</strong><p>Rules run top to bottom. For each setting, the last matching rule wins.</p></div>
@@ -164,12 +166,12 @@ export function InstrumentRulesDialog({ rules, parts, presets, onSave, onClose }
           <span className="instrument-rules-empty-icon" aria-hidden="true"><ListFilter size={18} /></span>
           <h3>No instrument rules yet</h3>
           <p>With no rules, sounds and checkbox defaults come from the MuseScore score.</p>
-          {parts === null && <p>Open a score to preview matching instrument names.</p>}
+          {parts === null && <p>Open a score to preview matching instruments.</p>}
           {addRuleButton}
         </div>}
         {draft.map(({ id, rule }, index) => {
           const error = errors[index];
-          const matched = parts?.map(instrumentName).filter((name) => matchesInstrumentRule(rule, name)) ?? [];
+          const matched = parts?.filter((part) => matchesInstrumentRule(rule, part)).map(instrumentName) ?? [];
           const dropPosition = dropTarget === index && dragging !== null && dragging !== index ? dragging < index ? "after" : "before" : undefined;
           return <section key={id} className="instrument-rule" data-rule-index={index}
             data-dragging={dragging === index || undefined} data-drop-position={dropPosition} aria-label={`Rule ${index + 1}`}>
@@ -206,17 +208,17 @@ export function InstrumentRulesDialog({ rules, parts, presets, onSave, onClose }
             <FieldGroup className="instrument-rule-fields">
               <div className="instrument-rule-match">
                 <RuleSelect label="Match type" value={rule.operator} options={operators} onChange={(value) => update(id, { operator: value as InstrumentRule["operator"] })} />
-                <Field data-invalid={!!error.pattern}>
+                {!isVisibilityMatch(rule.operator) && <Field data-invalid={!!error.pattern}>
                    <div className="instrument-rule-pattern-label">
                      <FieldLabel htmlFor={`instrument-rule-pattern-${id}`}>Instrument name</FieldLabel>
                      <span className="instrument-rule-case" id={`instrument-rule-case-${id}`}>Case-insensitive</span>
                    </div>
-                   <Input id={`instrument-rule-pattern-${id}`} value={rule.pattern} aria-invalid={!!error.pattern}
+                   <Input id={`instrument-rule-pattern-${id}`} value={rule.pattern ?? ""} aria-invalid={!!error.pattern}
                      aria-describedby={`instrument-rule-case-${id}${error.pattern ? ` instrument-rule-error-${id}` : ""}`}
                      ref={(input) => { if (input && focusRule.current === id) { focusRule.current = null; input.focus(); } }}
                      onChange={(event) => update(id, { pattern: event.target.value })} />
                    {error.pattern && <FieldError id={`instrument-rule-error-${id}`}>{error.pattern}</FieldError>}
-                </Field>
+                </Field>}
               </div>
               <div className="instrument-rule-actions">
                 <RuleSound label="Practice sound" value={rule.foreground_sound} presets={presets} onChange={(value) => update(id, { foreground_sound: value })} />

@@ -1,8 +1,8 @@
 import type { PracticePart, PracticePartOptions, PresetId, SoundPreset } from "./model.ts";
 
 export interface InstrumentRule {
-  operator: "contains" | "matches" | "regex";
-  pattern: string;
+  operator: "contains" | "matches" | "regex" | "visible" | "hidden";
+  pattern?: string;
   foreground_sound?: PresetId | "musescore";
   background_sound?: PresetId | "musescore";
   create_track?: boolean;
@@ -14,6 +14,9 @@ export type InstrumentDefaults = Pick<PracticePartOptions, "foreground_sound" | 
 export const INSTRUMENT_RULES_KEY = "voiceweaver.instrument-rules.v1";
 
 export const instrumentName = (part: PracticePart) => part.name || "Unnamed instrument";
+
+export const isVisibilityMatch = (operator: InstrumentRule["operator"]): boolean =>
+  operator === "visible" || operator === "hidden";
 
 function isPresetId(value: unknown): value is PresetId {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -29,13 +32,15 @@ function isSound(value: unknown): value is PresetId | "musescore" {
 export function validateInstrumentRule(rule: InstrumentRule): { pattern?: string; actions?: string } {
   const errors: { pattern?: string; actions?: string } = {};
   if (!rule || typeof rule !== "object") return { pattern: "Enter a pattern.", actions: "Choose an action." };
-  if (!["contains", "matches", "regex"].includes(rule.operator)) {
+  if (!["contains", "matches", "regex", "visible", "hidden"].includes(rule.operator)) {
     errors.pattern = "Choose a match type.";
-  } else if (typeof rule.pattern !== "string" || !rule.pattern.trim()) {
-    errors.pattern = "Enter a pattern.";
-  } else if (rule.operator === "regex") {
-    try { new RegExp(rule.pattern, "i"); }
-    catch { errors.pattern = "Enter a valid regular expression."; }
+  } else if (!isVisibilityMatch(rule.operator)) {
+    if (typeof rule.pattern !== "string" || !rule.pattern.trim()) {
+      errors.pattern = "Enter a pattern.";
+    } else if (rule.operator === "regex") {
+      try { new RegExp(rule.pattern, "i"); }
+      catch { errors.pattern = "Enter a valid regular expression."; }
+    }
   }
   const actions = [rule.foreground_sound, rule.background_sound, rule.create_track, rule.include_in_background];
   if (actions.every((action) => action === undefined)) {
@@ -49,8 +54,12 @@ export function validateInstrumentRule(rule: InstrumentRule): { pattern?: string
   return errors;
 }
 
-export function matchesInstrumentRule(rule: InstrumentRule, name: string): boolean {
-  if (!rule || typeof rule.pattern !== "string" || !rule.pattern.trim()) return false;
+export function matchesInstrumentRule(rule: InstrumentRule, part: PracticePart): boolean {
+  if (!rule) return false;
+  if (rule.operator === "visible") return part.visible;
+  if (rule.operator === "hidden") return !part.visible;
+  if (typeof rule.pattern !== "string" || !rule.pattern.trim()) return false;
+  const name = instrumentName(part);
   if (rule.operator === "regex") {
     try { return new RegExp(rule.pattern, "i").test(name); }
     catch { return false; }
@@ -89,9 +98,8 @@ export function resolveInstrumentDefaults(
   let background: PresetId | "musescore" = "musescore";
   let createTrack = part.visible;
   let includeInBackground = part.visible;
-  const name = instrumentName(part);
   for (const rule of rules) {
-    if (!matchesInstrumentRule(rule, name)) continue;
+    if (!matchesInstrumentRule(rule, part)) continue;
     if (rule.foreground_sound !== undefined) foreground = rule.foreground_sound;
     if (rule.background_sound !== undefined) background = rule.background_sound;
     if (rule.create_track !== undefined) createTrack = rule.create_track;
